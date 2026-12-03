@@ -1,0 +1,15 @@
+import {feelings,decideChat,recipients,exchange,appendChat,type Actor,type ChatEntry} from './policy';
+const el=<T extends HTMLElement>(id:string)=>document.getElementById(id) as T;
+const fresh=():Actor=>({action:'チャット待機',mined:0,auto:true,items:{}});
+let actors=Array.from({length:24},fresh),chat:ChatEntry[]=[],selected=0;
+try{const s=JSON.parse(localStorage.getItem('dnms-chatroom-v1')||'null');if(s&&Array.isArray(s.actors)&&s.actors.length>=1&&s.actors.length<=256&&s.actors.every((a:Actor)=>a&&typeof a.action==='string'&&a.items)){actors=s.actors;chat=Array.isArray(s.chat)?s.chat.slice(-500):[];}}catch{}
+const name=(i:number)=>i===0?'プレイヤー':'NPC'+String(i).padStart(3,'0');
+const save=()=>{try{localStorage.setItem('dnms-chatroom-v1',JSON.stringify({actors,chat}));}catch{el('title').textContent+='（保存失敗）';}};
+const post=(from:number,to:number,text:string)=>appendChat(chat,{tick:Date.now(),from,to,text});
+function render(){el('title').textContent=selected?name(selected):'全体チャット';el('emotion').textContent=selected?Object.entries(feelings(actors[selected-1])).map(([k,v])=>k+': '+v).join(' / '):actors.length+'人';
+const feed=el('feed'),bottom=feed.scrollHeight-feed.scrollTop-feed.clientHeight<40;feed.replaceChildren();for(const m of chat.filter(m=>!selected||m.from===selected||m.to===selected)){const div=document.createElement('div');div.className='msg'+(m.from===0?' player':'');const head=document.createElement('small');head.textContent=name(m.from)+' → '+(m.to===undefined?'全体':name(m.to));div.append(head,document.createElement('br'),document.createTextNode(m.text));feed.append(div);}if(bottom)feed.scrollTop=feed.scrollHeight;}
+function list(){el('list').replaceChildren();actors.forEach((_,i)=>{const b=document.createElement('button');b.textContent=name(i+1);b.setAttribute('aria-pressed',String(selected===i+1));b.onclick=()=>{selected=i+1;list();render();el('feed').scrollTop=el('feed').scrollHeight;};el('list').append(b);});}
+el('group').onclick=()=>{selected=0;list();render();};el('add').onclick=()=>{if(actors.length<256){actors.push(fresh());list();render();save();}};
+el<HTMLFormElement>('form').onsubmit=e=>{e.preventDefault();const input=el<HTMLInputElement>('message'),value=input.value.trim();if(!value)return;const ids=selected||/@NPC/i.test(value)?recipients(value,actors.length,selected):actors.map((_,i)=>i+1);if(!ids.length){el('title').textContent='宛先が見つかりません';return;}for(const id of ids){const n=actors[id-1];if(!n)continue;post(0,id,value);const d=decideChat(n,value);post(id,0,d.call||d.resume?'ここはチャット専用環境です。身体の移動・採掘命令は実行できません。':d.reply);}input.value='';save();render();el('feed').scrollTop=el('feed').scrollHeight;};
+setInterval(()=>{if(document.hidden||!el<HTMLInputElement>('auto').checked||actors.length<2)return;const a=Math.floor(Math.random()*actors.length),b=(a+1+Math.floor(Math.random()*(actors.length-1)))%actors.length;const [x,y]=exchange(actors[a],actors[b]);post(a+1,b+1,x);post(b+1,a+1,y);save();render();},15000);
+list();render();if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(console.warn);
