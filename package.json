@@ -1,0 +1,18 @@
+{
+  "name": "dnms-chatroom",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "predev": "node sync.mjs",
+    "dev": "vite",
+    "prebuild": "node sync.mjs",
+    "build": "tsc --noEmit && vite build --base=./",
+    "pretest": "node sync.mjs",
+    "test": "node --experimental-strip-types --test policy.test.mts"
+  },
+  "devDependencies": {
+    "vite": "6.4.1",
+    "typescript": "5.8.3"
+  }
+}
