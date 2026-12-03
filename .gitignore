@@ -4,3 +4,7 @@ policy.ts
 memory.ts
 
 conversation.ts
+
+language.ts
+dictionary.json
+build-dictionary.mjs
