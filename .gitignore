@@ -2,3 +2,5 @@ node_modules/
 dist/
 policy.ts
 memory.ts
+
+conversation.ts
