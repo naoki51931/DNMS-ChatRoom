@@ -8,3 +8,5 @@ conversation.ts
 language.ts
 dictionary.json
 build-dictionary.mjs
+
+reasoning.ts
