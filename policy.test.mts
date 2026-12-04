@@ -113,3 +113,6 @@ test('private residence and hobby facts',()=>{let f=updateFacts([],1,'私は京�
 
 import {observeContext,contextReply} from './context-reasoning.ts';
 test('private causal context survives serialization',()=>{let s=observeContext(undefined,'将棋について話そう');s=observeContext(s,'原因：雨、結果：地面が濡れる');s=JSON.parse(JSON.stringify(s));assert.match(contextReply('それについて話して',s)!,/将棋/);assert.match(contextReply('地面が濡れるの原因は何？',s)!,/雨/);assert.match(contextReply('もし雨ならどうなる？',s)!,/地面が濡れる/);assert.match(contextReply('地面が濡れるの原因は何？',observeContext(undefined,''))!,/教わっていない/);});
+
+import {ordinaryReaction} from './ordinary-reaction.ts';
+test('ordinary touch intensity feedback',()=>{assert.equal(ordinaryReaction('touch',5),null);assert.match(ordinaryReaction('touch',15)!.text,/くすぐったい/);assert.match(ordinaryReaction('touch',25)!.text,/こそばゆい/);assert.equal(ordinaryReaction('touch',70)!.emotion,'fear');});
