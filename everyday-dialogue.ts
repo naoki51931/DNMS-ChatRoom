@@ -1,19 +1,37 @@
 export type Turn={from:number;to?:number;text:string};
 const normalize=(s:string)=>s.normalize('NFKC').replace(/@NPC\d{3}/gi,'').trim().replace(/[。！!？?]+$/,'');
-function preference(q:string){return q.match(/^(?:(?:違う|訂正)[、, ]*)?(?:私は|僕は|俺は)?(.{1,40})(?:が好きです|が好きなんだ|が好きだよ|が好き)$/)?.[1];}
+type PreferenceChange={target:string;positive:boolean};
+export function preferenceChanges(q:string):PreferenceChange[]{
+ const text=normalize(q).replace(/^(?:違う|訂正)[、, ]*/,'').replace(/^(?:私は|僕は|俺は)/,'');
+ const correction=text.match(/^(.{1,40})ではなく[、, ]*(.{1,40})(?:が|も)好き(?:です|なんだ|だよ)?$/);
+ if(correction)return [{target:correction[1],positive:false},{target:correction[2],positive:true}];
+ const negative=text.match(/^(.{1,40})(?:は|が)(?:好きではない|好きじゃない|好きじゃなくなった|好きではなくなった)(?:です)?$/);
+ if(negative)return [{target:negative[1],positive:false}];
+ const positive=text.match(/^(.{1,80})(?:が|も)好き(?:です|なんだ|だよ)?$/);
+ if(!positive)return [];
+ return positive[1].split(/も|と|、/).map(target=>target.trim()).filter(Boolean).map(target=>({target,positive:true}));
+}
+export function preferences(history:Turn[],id:number):string[]{
+ const values=new Set<string>();
+ for(const t of history)if(t.from===0&&t.to===id)for(const change of preferenceChanges(t.text)){if(change.positive)values.add(change.target);else values.delete(change.target);}
+ return [...values];
+}
 export function everydayReply(input:string,id:number,history:Turn[]):string|null{
  const q=normalize(input);
  if(/^(おはよう(?:ございます)?|こんにちは|こんばんは|やあ|お久しぶり)$/.test(q))return q+'。今日はどんな話をしようか？';
  if(/^(元気|調子はどう|最近どう|元気ですか)$/.test(q))return '会話できる状態だよ。そっちはどう？';
  if(/^(ありがとう(?:ございます)?|助かったよ)$/.test(q))return 'どういたしまして。また話そうね。';
  if(/^(おやすみ|またね|さようなら|バイバイ)$/.test(q))return 'また話そうね。';
- const m=preference(q);
- if(m)return m+'が好きなんだね。どんなところが好きなの？';
+ const changes=preferenceChanges(q);
+ const added=changes.filter(c=>c.positive).map(c=>c.target);
+ if(added.length)return added.join('と')+'が好きなんだね。どんなところが好きなの？';
+ if(changes.length)return changes.map(c=>c.target).join('と')+'は好きではないんだね。覚えておくよ。';
  const turns=history.filter(t=>(t.from===0&&t.to===id)||(t.from===id&&t.to===0));
  if(turns.at(-1)?.from===0&&normalize(turns.at(-1)!.text)===q)turns.pop();
  const prior=turns.filter(t=>t.from===0).slice(-12).reverse();
- const lastPreference=prior.map(t=>preference(normalize(t.text))).find(Boolean);
- if(/^(?:私|僕|俺)の好きなもの(?:は何|覚えてる|は)$/.test(q))return lastPreference?lastPreference+'が好きだと話してくれたね。':'まだ好きなものを聞いていないみたい。教えてくれる？';
+ const lastPreference=prior.map(t=>preferenceChanges(t.text).filter(c=>c.positive).map(c=>c.target).join('と')).find(Boolean);
+ const likes=preferences(turns,id);
+ if(/^(?:私|僕|俺)の好きなもの(?:は何|覚えてる|は)$/.test(q))return likes.length?likes.join('と')+'が好きだと話してくれたね。':'まだ好きなものを聞いていないみたい。教えてくれる？';
  const last=turns.at(-1);
  if(last?.from===id&&lastPreference&&last.text===lastPreference+'が好きなんだね。どんなところが好きなの？'){
  const reason=q.match(/^(.{1,100})(?:からです|からだよ|から)$/);
