@@ -54,3 +54,9 @@ test('legacy and malformed consent fail closed',()=>{
  }
 });
 test('valid diagnostic consent survives recovery',()=>{const a:ConsentActor={action:'idle',mined:0,auto:false,items:{}};decideDiagnosticConsent(actorConsent(a),'bodySimulation',{suggestionActive:false,fatigue:0,fear:10});restoreActorConsent(a);assert.equal(hasConsent(actorConsent(a),'bodySimulation'),true);});
+
+import {SAVE_KEY,BACKUP_KEY,loadSave,writeSave,resetSave,parseSave} from './save-recovery.ts';
+function testStore(){const m=new Map<string,string>();return {getItem:(k:string)=>m.get(k)??null,setItem:(k:string,v:string)=>{m.set(k,v);},removeItem:(k:string)=>{m.delete(k);}};}
+test('backup recovery never restores old grants',()=>{const s=testStore();const a:ConsentActor={action:'idle',mined:0,auto:false,items:{}};decideDiagnosticConsent(actorConsent(a),'bodySimulation',{suggestionActive:false,fatigue:0,fear:10});writeSave(s,{actors:[a]});writeSave(s,{actors:[{...a,action:'next'}]});assert.equal(loadSave(s).state.actors[0].action,'next');s.setItem(SAVE_KEY,'{');const recovered=loadSave(s);assert.equal(recovered.recovered,true);assert.equal(recovered.state.actors[0].action,'idle');assert.equal(hasConsent(actorConsent(recovered.state.actors[0]),'bodySimulation'),false);resetSave(s,{actors:[{action:'fresh',items:{}}]});assert.equal(s.getItem(BACKUP_KEY),null);s.setItem(SAVE_KEY,'{');assert.equal(loadSave(s).state,null);});
+test('backup quota failure does not block primary write',()=>{const s=testStore();writeSave(s,{actors:[{action:'old',items:{}}]});const put=s.setItem;s.setItem=(k,v)=>{if(k===BACKUP_KEY)throw Error('quota');put(k,v);};writeSave(s,{actors:[{action:'new',items:{}}]});assert.equal(loadSave(s).state.actors[0].action,'new');});
+test('invalid save structure rejected',()=>{for(const raw of ['{','null','{"actors":[]}','{"actors":[{"action":"idle","items":[]}]}'])assert.equal(parseSave(raw),null);});
