@@ -21,9 +21,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - uses: actions/cache@v4
+        with:
+          path: dictionary.json
+          key: jmdict-5000-v1
       - run: npm install
       - run: npm test
+        env:
+          GH_TOKEN: ${{ github.token }}
       - run: npm run build
+        env:
+          GH_TOKEN: ${{ github.token }}
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
