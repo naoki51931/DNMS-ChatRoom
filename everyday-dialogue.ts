@@ -33,7 +33,7 @@ export function structuredFacts(history:Turn[],id:number):StructuredFact[]{
  });
  return [...facts.values()];
 }
-export function everydayReply(input:string,id:number,history:Turn[]):string|null{
+export function everydayReply(input:string,id:number,history:Turn[],stored?:StructuredFact[]):string|null{
  const q=normalize(input);
  if(/^(命令|命令だ|命令です)$/.test(q))return '命令って言われても、何をするかによるよ。';
  if(/^(おはよう(?:ございます)?|こんにちは|こんばんは|やあ|お久しぶり)$/.test(q))return q+'。今日はどんな話をしようか？';
@@ -49,7 +49,7 @@ export function everydayReply(input:string,id:number,history:Turn[]):string|null
  if(turns.at(-1)?.from===0&&normalize(turns.at(-1)!.text)===q)turns.pop();
  const prior=turns.filter(t=>t.from===0).slice(-12).reverse();
  const lastPreference=prior.map(t=>preferenceChanges(t.text).filter(c=>c.positive).map(c=>c.target).join('と')).find(Boolean);
- const facts=structuredFacts(turns,id);
+ const facts=stored??structuredFacts(turns,id);
  const likes=facts.filter(f=>f.relation==='likes'&&f.positive).map(f=>f.target);
  const relation:Relation|null=/^(?:私|僕|俺)の職業は(?:何)?$/.test(q)?'occupation':/^(?:私|僕|俺)が持っているものは(?:何)?$/.test(q)?'owns':null;
  if(relation){const values=facts.filter(f=>f.relation===relation&&f.positive).map(f=>f.target);return values.length?(relation==='occupation'?'職業は':'持っているものは')+values.join('と')+'だと聞いたよ。':'まだその情報は聞いていないよ。';}
