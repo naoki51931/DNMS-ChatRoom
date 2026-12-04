@@ -15,3 +15,19 @@ test('synced consent survives actor save and restore',()=>{
  assert.equal(decideDiagnosticConsent(actorConsent(restored),'sensorySimulation',m),false);
  assert.equal(hasConsent(actorConsent(restored),'suggestionSimulation'),false);
 });
+
+for(const count of [24,64,128,256])test('consent isolation at '+count+' actors',()=>{
+ const start=performance.now();
+ const actors:ConsentActor[]=Array.from({length:count},()=>({action:'idle',mined:0,auto:false,items:{}}));
+ const mood={suggestionActive:false,fatigue:0,fear:10};
+ for(let i=0;i<count;i++){const c=actorConsent(actors[i]);if(i%2===0){assert.equal(decideDiagnosticConsent(c,'bodySimulation',mood),true);assert.equal(decideDiagnosticConsent(c,'sensorySimulation',mood),true);}}
+ const json=JSON.stringify(actors),restored:ConsentActor[]=JSON.parse(json);
+ assert.equal(restored.length,count);
+ for(let i=0;i<count;i++){const c=actorConsent(restored[i]);assert.equal(hasConsent(c,'sensorySimulation'),i%2===0);assert.equal(hasConsent(c,'suggestionSimulation'),false);}
+ recordConsent(actorConsent(restored[0]),'sensorySimulation','revoked',{source:'player',suggestionActive:false});
+ assert.equal(hasConsent(actorConsent(restored[0]),'sensorySimulation'),false);
+ assert.equal(hasConsent(actorConsent(restored[2]),'sensorySimulation'),true);
+ assert.equal(hasConsent(actorConsent(actors[0]),'sensorySimulation'),true);
+ assert.equal(new Set(restored.map(actorConsent)).size,count);
+ console.log(JSON.stringify({actors:count,elapsedMs:performance.now()-start,serializedBytes:Buffer.byteLength(json)}));
+});
