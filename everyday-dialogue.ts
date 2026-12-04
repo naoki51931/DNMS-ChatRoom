@@ -17,7 +17,7 @@ export function preferences(history:Turn[],id:number):string[]{
  return [...values];
 }
 // Prototype: derive private structured facts from retained conversation.
-export type Relation='likes'|'owns'|'occupation';
+export type Relation='likes'|'owns'|'occupation'|'residence'|'hobby';
 export type StructuredFact={subject:0;observer:number;relation:Relation;target:string;positive:boolean;sequence:number};
 export function structuredFacts(history:Turn[],id:number):StructuredFact[]{
  const facts=new Map<string,StructuredFact>();
@@ -28,6 +28,8 @@ export function structuredFacts(history:Turn[],id:number):StructuredFact[]{
  const own=q.match(/^(?:私は|僕は|俺は)?(.{1,60})を(持っています|持っている|持っていない|持っていません)$/);
  if(own)changes.push({relation:'owns',target:own[1],positive:! /いない|いません/.test(own[2])});
  const job=q.match(/^(?:私|僕|俺)の職業は(.{1,40})です$/);
+ const residence=q.match(/^(?:私は|僕は|俺は)(.{1,40})に住んでいます$/);if(residence){for(const [k,v] of facts)if(v.relation==='residence')facts.delete(k);changes.push({relation:'residence',target:residence[1],positive:true});}
+ const hobby=q.match(/^(?:私|僕|俺)の趣味は(.{1,40})です$/);if(hobby)changes.push({relation:'hobby',target:hobby[1],positive:true});
  if(job){for(const [k,v] of facts)if(v.relation==='occupation')facts.delete(k);changes.push({relation:'occupation',target:job[1],positive:true});}
  for(const c of changes)facts.set(c.relation+'|'+c.target,{subject:0,observer:id,...c,sequence});
  });
@@ -51,8 +53,8 @@ export function everydayReply(input:string,id:number,history:Turn[],stored?:Stru
  const lastPreference=prior.map(t=>preferenceChanges(t.text).filter(c=>c.positive).map(c=>c.target).join('と')).find(Boolean);
  const facts=stored??structuredFacts(turns,id);
  const likes=facts.filter(f=>f.relation==='likes'&&f.positive).map(f=>f.target);
- const relation:Relation|null=/^(?:私|僕|俺)の職業は(?:何)?$/.test(q)?'occupation':/^(?:私|僕|俺)が持っているものは(?:何)?$/.test(q)?'owns':null;
- if(relation){const values=facts.filter(f=>f.relation===relation&&f.positive).map(f=>f.target);return values.length?(relation==='occupation'?'職業は':'持っているものは')+values.join('と')+'だと聞いたよ。':'まだその情報は聞いていないよ。';}
+ const relation:Relation|null=/^(?:私|僕|俺)の職業は(?:何)?$/.test(q)?'occupation':/^(?:私|僕|俺)の(?:住んでいる場所|住所)は(?:何|どこ)?$/.test(q)?'residence':/^(?:私|僕|俺)の趣味は(?:何)?$/.test(q)?'hobby':/^(?:私|僕|俺)が持っているものは(?:何)?$/.test(q)?'owns':null;
+ if(relation){const values=facts.filter(f=>f.relation===relation&&f.positive).map(f=>f.target);return values.length?(relation==='occupation'?'職業は':relation==='residence'?'住んでいる場所は':relation==='hobby'?'趣味は':'持っているものは')+values.join('と')+'だと聞いたよ。':'まだその情報は聞いていないよ。';}
  if(/^(?:私|僕|俺)の好きなもの(?:は何|覚えてる|は)$/.test(q))return likes.length?likes.join('と')+'が好きだと話してくれたね。':'まだ好きなものを聞いていないみたい。教えてくれる？';
  const last=turns.at(-1);
  if(last?.from===id&&lastPreference&&last.text===lastPreference+'が好きなんだね。どんなところが好きなの？'){
