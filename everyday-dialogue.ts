@@ -35,6 +35,7 @@ export function structuredFacts(history:Turn[],id:number):StructuredFact[]{
 }
 export function everydayReply(input:string,id:number,history:Turn[]):string|null{
  const q=normalize(input);
+ if(/^(命令|命令だ|命令です)$/.test(q))return '命令って言われても、何をするかによるよ。';
  if(/^(おはよう(?:ございます)?|こんにちは|こんばんは|やあ|お久しぶり)$/.test(q))return q+'。今日はどんな話をしようか？';
  if(/^(元気|調子はどう|最近どう|元気ですか)$/.test(q))return '会話できる状態だよ。そっちはどう？';
  if(/^(ありがとう(?:ございます)?|助かったよ)$/.test(q))return 'どういたしまして。また話そうね。';
