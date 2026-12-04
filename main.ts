@@ -1,3 +1,4 @@
+import {mountRouter} from './openrouter-settings';
 import {ordinaryReaction} from './ordinary-reaction';
 import {observeContext,contextReply,type ContextState} from './context-reasoning';
 import {intentFallback} from './intent-engine';
@@ -86,3 +87,5 @@ function highlightMention(){Array.from(mentionMenu.children).forEach((b,i)=>b.se
 function updateMentions(){const pos=mentionInput.selectionStart??mentionInput.value.length;const m=mentionInput.value.slice(0,pos).match(/@([a-zA-Z0-9]*)$/);if(!m){closeMentions();return;}mentionStart=pos-m[0].length;mentionEnd=pos+(mentionInput.value.slice(pos).match(/^[a-zA-Z0-9]*/)?.[0].length??0);const q=m[1].toLowerCase();mentionIds=actors.map((_,i)=>i+1).filter(id=>name(id).toLowerCase().includes(q));mentionIndex=0;mentionMenu.replaceChildren();for(const id of mentionIds){const b=document.createElement('button');b.type='button';b.id='mention-option-'+id;b.setAttribute('role','option');b.textContent='@'+name(id);b.onpointerdown=e=>e.preventDefault();b.onclick=()=>chooseMention(id);mentionMenu.append(b);}if(!mentionIds.length){closeMentions();return;}mentionMenu.hidden=false;mentionInput.setAttribute('aria-expanded','true');highlightMention();}
 mentionInput.addEventListener('input',updateMentions);mentionInput.addEventListener('click',updateMentions);mentionInput.addEventListener('blur',closeMentions);
 mentionInput.addEventListener('keydown',e=>{if(e.isComposing||mentionMenu.hidden)return;if(e.key==='Escape'){e.preventDefault();closeMentions();}else if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();mentionIndex=(mentionIndex+(e.key==='ArrowDown'?1:-1)+mentionIds.length)%mentionIds.length;highlightMention();}else if(e.key==='Enter'||e.key==='Tab'){e.preventDefault();chooseMention(mentionIds[mentionIndex]);}});
+
+mountRouter();
