@@ -59,3 +59,10 @@ CPU上で意図分類、限定的な指示語解決、共有意味記憶検索�
 ## 仮想身体・感覚の同意管理 / Diagnostic consent
 NPCごとに未同意から開始する。仮想身体・仮想感覚の同意確認は同意管理パネルから行う。疲労70未満かつ恐怖40未満のルールベース判断であり、人間の同意ではない。拒否・撤回は維持し、暗示中の新規同意は禁止する。身体・感覚の撤回時は身体信号と暗示状態を停止する。暗示・記憶共有の同意取得は未実装で、記憶共有への判定適用も未実装。
 CI run 47248780977: 7 tests passed; 24/64/128/256 actors, serialized actor data 4513/12033/24065/48129 bytes. This is a diagnostic policy test, not a full browser endurance benchmark.
+
+
+## Integrated endurance / 総合耐久試験 (2026-12-04)
+
+CI run [47251745360](https://github.com/naoki51931/DNMS-ChatRoom/actions/runs/47251745360): 16 passed, 0 failed. 256 actors × 1,440 simulated minutes = 368,640 actor cycles; 24 in-memory save/restore cycles; 6,144 episodes and unique MIP references. Elapsed 1,029.542 ms, p95 minute 1.063 ms, CPU 1,287.813 ms, final heap 38,760,464 bytes, final serialized payload 1,549,829 bytes. Pages run 47251745258 succeeded.
+
+実時間24時間のブラウザ試験ではない。ヒープ値は終了時点でありピークではない。保存はメモリ上の模擬Storageであり、実際のlocalStorage容量・IndexedDB・DOM描画・複数タブは未検証。最終容量はMIP統合後の単一ペイロードでありバックアップを含まない。保存容量の増加を優先課題とする。記憶共有同意の実行時ゲートは未実装。
