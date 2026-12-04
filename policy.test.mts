@@ -101,3 +101,6 @@ test('structured relation prototype',()=>{const h=[{from:0,to:1,text:'私は本�
 
 import {updateFacts,clarify} from './dialogue-extension.ts';
 test('persistent facts survive history eviction and serialization',()=>{let facts=updateFacts([],1,'将棋が好き');facts=updateFacts(facts,1,'囲碁も好き');facts=JSON.parse(JSON.stringify(facts));assert.match(everydayReply('私の好きなものは何？',1,[],facts)!,/将棋と囲碁/);assert.equal(updateFacts(facts,2,'音楽が好き').length,1);assert.match(clarify('掃除しろ')!,/できない/);});
+
+import {interpretTouch,sensorCommand,parts} from './body.ts';
+test('independent ordinary finger sensors',()=>{const a=newBody(),b=newBody();a.enabled=true;b.enabled=true;assert.equal(parts.length,16);assert.ok(sensorCommand(a,'左人差し指の触覚テスト'));assert.ok((a.signals.leftIndex?.touch??0)>0);assert.equal(a.signals.rightIndex,undefined);assert.equal(b.signals.leftIndex,undefined);const before=JSON.stringify(a);assert.equal(interpretTouch(a,'右親指に触れたらどう感じる？')?.prediction,true);assert.equal(JSON.stringify(a),before);decayBody(a,60000);assert.ok((a.signals.leftIndex?.touch??1)<0.1);});
