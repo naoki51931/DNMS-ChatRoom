@@ -90,3 +90,5 @@ test('integrated 256 actors across 1440 simulated minutes',()=>{
 
 import {everydayReply} from './everyday-dialogue.ts';
 test('everyday dialogue and private context',()=>{for(const q of ['こんにちは','おはようございます','元気？','ありがとう','またね','話題を変えよう','私は将棋が好きです'])assert.ok(everydayReply(q,1,[]));const h=[{from:0,to:1,text:'私は将棋が好きです'},{from:0,to:2,text:'私は音楽が好きです'}];assert.match(everydayReply('私の好きなものは何？',1,h)!,/将棋/);assert.match(everydayReply('私の好きなものは何？',2,h)!,/音楽/);assert.match(everydayReply('私の好きなものは何？',3,h)!,/聞いていない/);assert.equal(everydayReply('量子力学を説明して',1,h),null);});
+
+test('multi-turn dialogue follows local context and corrections',()=>{const h=[{from:0,to:1,text:'私は将棋が好きです'},{from:1,to:0,text:'将棋が好きなんだね。どんなところが好きなの？'},{from:0,to:1,text:'考えるのが楽しいから'}];assert.match(everydayReply('考えるのが楽しいから',1,h)!,/将棋.*考えるのが楽しい/);assert.equal(everydayReply('考えるのが楽しいから',2,h),null);h.push({from:0,to:1,text:'訂正、私は囲碁が好きです'});assert.match(everydayReply('私の好きなものは何？',1,h)!,/囲碁/);});
