@@ -1,0 +1,24 @@
+export const SAVE_KEY='dnms-chatroom-v1';
+export const BACKUP_KEY=SAVE_KEY+'-backup';
+type Store=Pick<Storage,'getItem'|'setItem'|'removeItem'>;
+export function parseSave(raw:string|null){
+ try{const s=JSON.parse(raw??'null');return s&&Array.isArray(s.actors)&&s.actors.length>=1&&s.actors.length<=256&&s.actors.every((a:any)=>a&&typeof a.action==='string'&&a.items&&typeof a.items==='object'&&!Array.isArray(a.items))?s:null;}catch{return null;}
+}
+export function loadSave(store:Store){
+ const raw=store.getItem(SAVE_KEY),primary=parseSave(raw);
+ if(primary)return {state:primary,recovered:false};
+ if(raw===null)return {state:null,recovered:false};
+ const state=parseSave(store.getItem(BACKUP_KEY));
+ if(state)for(const a of state.actors){a.consent={decisions:{bodySimulation:'revoked',sensorySimulation:'revoked',suggestionSimulation:'revoked',memorySharing:'revoked'},history:[]};a.suggestionActive=false;if(a.body&&typeof a.body==='object'){a.body.enabled=false;a.body.signals={};a.body.sensitivity=1;}}
+ return {state,recovered:!!state};
+}
+export function writeSave(store:Store,state:unknown){
+ const next=JSON.stringify(state);if(!parseSave(next))throw Error('Invalid save');
+ const previous=store.getItem(SAVE_KEY);
+ if(previous!==null&&parseSave(previous))try{store.setItem(BACKUP_KEY,previous);}catch{/* quota: prioritize current save */}
+ store.setItem(SAVE_KEY,next);
+}
+export function resetSave(store:Store,state:unknown){
+ const next=JSON.stringify(state);if(!parseSave(next))throw Error('Invalid reset');
+ store.removeItem(BACKUP_KEY);store.setItem(SAVE_KEY,next);
+}
