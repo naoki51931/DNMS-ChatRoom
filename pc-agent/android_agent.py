@@ -1,0 +1,98 @@
+import os
+import subprocess
+import tkinter as tk
+from tkinter import ttk, messagebox, filedialog
+from pathlib import Path
+import re
+
+SDK = Path(os.environ.get("ANDROID_HOME", os.environ.get("ANDROID_SDK_ROOT", str(Path.home() / "AppData/Local/Android/Sdk"))))
+ADB = SDK / "platform-tools/adb.exe"
+EMU = SDK / "emulator/emulator.exe"
+APPS = {"LINE":"jp.naver.line.android", "X":"com.twitter.android", "TOMO":"com.cdcraft.tomo.app"}
+root = tk.Tk()
+root.title("DNMS Android Agent")
+root.geometry("800x680")
+app = tk.StringVar(value="LINE")
+avd = tk.StringVar()
+serial = tk.StringVar()
+status = tk.StringVar(value="Android SDKを設定してください")
+preview = tk.Label(root)
+photo = None
+
+def run(args):
+    return subprocess.check_output([str(x) for x in args], timeout=20, stderr=subprocess.STDOUT)
+
+def adb(*args):
+    s = serial.get()
+    if not re.fullmatch(r"emulator-\d+", s):
+        raise ValueError("エミュレーターを選択してください")
+    return run([ADB, "-s", s, *args])
+
+def safe(fn):
+    def call():
+        try:
+            fn()
+        except Exception as e:
+            messagebox.showerror("操作エラー", str(e))
+    return call
+
+def refresh():
+    avds = run([EMU, "-list-avds"]).decode().splitlines()
+    avd_box["values"] = avds
+    if avds and avd.get() not in avds:
+        avd.set(avds[0])
+    devices = [line.split()[0] for line in run([ADB, "devices"]).decode().splitlines() if re.match(r"emulator-\d+\s+device$", line.strip())]
+    device_box["values"] = devices
+    if devices and serial.get() not in devices:
+        serial.set(devices[0])
+    status.set("接続済み: " + ", ".join(devices))
+
+def start():
+    if avd.get() not in avd_box["values"]:
+        raise ValueError("AVDを選択してください")
+    subprocess.Popen([str(EMU), "-avd", avd.get()], shell=False)
+    status.set("起動中。起動後に接続更新してください")
+
+def launch():
+    adb("shell", "monkey", "-p", APPS[app.get()], "-c", "android.intent.category.LAUNCHER", "1")
+
+def capture():
+    global photo
+    import base64
+    raw = adb("exec-out", "screencap", "-p")
+    photo = tk.PhotoImage(data=base64.b64encode(raw))
+    factor = max(1, (photo.height()+399)//400, (photo.width()+599)//600)
+    photo = photo.subsample(factor, factor)
+    preview.configure(image=photo)
+    preview.factor = factor
+
+def tap(event):
+    if not photo or not messagebox.askyesno("操作確認", "表示位置をタップしますか？"):
+        return
+    adb("shell", "input", "tap", str(event.x*preview.factor), str(event.y*preview.factor))
+    capture()
+
+def image_import():
+    p = filedialog.askopenfilename(filetypes=[("Images","*.png *.jpg *.jpeg *.webp")])
+    if not p:
+        return
+    if not messagebox.askyesno("画像転送", "選択画像をエミュレーターへ転送しますか？"):
+        return
+    suffix = Path(p).suffix.lower()
+    dest = "/sdcard/Download/dnms_image" + suffix
+    adb("push", p, dest)
+    adb("shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", "file://" + dest)
+    status.set("画像転送済み。アプリ内で選択・確認して投稿してください")
+
+avd_box = ttk.Combobox(root, textvariable=avd, state="readonly")
+avd_box.pack(fill="x")
+device_box = ttk.Combobox(root, textvariable=serial, state="readonly")
+device_box.pack(fill="x")
+ttk.Combobox(root, textvariable=app, values=list(APPS), state="readonly").pack(fill="x")
+for title, fn in [("接続更新",refresh),("Android起動",start),("アプリ起動",launch),("画面取得",capture),("画像転送",image_import)]:
+    ttk.Button(root,text=title,command=safe(fn)).pack(fill="x")
+ttk.Label(root,textvariable=status).pack()
+preview.pack()
+preview.bind("<Button-1>",safe(lambda: None)) if False else preview.bind("<Button-1>",lambda e:safe(lambda:tap(e))())
+ttk.Label(root,text="ログイン・日本語入力・送信はエミュレーター画面で手動操作").pack()
+root.mainloop()
