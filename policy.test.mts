@@ -87,3 +87,6 @@ test('integrated 256 actors across 1440 simulated minutes',()=>{
  assert.equal(memory.episodes.length,6144);assert.equal(integrate(memory,'simulated-day',base+86400000),6144);assert.equal(integrate(memory,'simulated-day',base+86400000),0);assert.equal(new Set(memory.shared.map(r=>r.id)).size,6144);
  const used=process.cpuUsage(cpu);samples.sort((a,b)=>a-b);console.log(JSON.stringify({integrated:true,actors:count,simulatedMinutes:1440,actorCycles:count*1440,restoreCycles:24,episodes:memory.episodes.length,elapsedMs:performance.now()-start,p95MinuteMs:samples[Math.ceil(samples.length*.95)-1],cpuMs:(used.user+used.system)/1000,heapBytes:process.memoryUsage().heapUsed,serializedBytes:Buffer.byteLength(JSON.stringify({actors,memory,chat}))}));
 });
+
+import {everydayReply} from './everyday-dialogue.ts';
+test('everyday dialogue and private context',()=>{for(const q of ['こんにちは','おはようございます','元気？','ありがとう','またね','話題を変えよう','私は将棋が好きです'])assert.ok(everydayReply(q,1,[]));const h=[{from:0,to:1,text:'私は将棋が好きです'},{from:0,to:2,text:'私は音楽が好きです'}];assert.match(everydayReply('私の好きなものは何？',1,h)!,/将棋/);assert.match(everydayReply('私の好きなものは何？',2,h)!,/音楽/);assert.match(everydayReply('私の好きなものは何？',3,h)!,/聞いていない/);assert.equal(everydayReply('量子力学を説明して',1,h),null);});
