@@ -46,12 +46,24 @@ def refresh():
     if devices and serial.get() not in devices:
         serial.set(devices[0])
     status.set("接続済み: " + ", ".join(devices))
+    if devices:
+        install_apps()
 
 def start():
     if avd.get() not in avd_box["values"]:
         raise ValueError("AVDを選択してください")
     subprocess.Popen([str(EMU), "-avd", avd.get()], shell=False)
     status.set("起動中。起動後に接続更新してください")
+
+def install_apps():
+    installed = set(adb("shell", "pm", "list", "packages").decode().splitlines())
+    missing = [(name, pkg) for name, pkg in APPS.items() if "package:"+pkg not in installed]
+    if not missing:
+        status.set("LINE・X・TOMO インストール済み")
+        return
+    name, pkg = missing[0]
+    adb("shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", "market://details?id="+pkg, "-p", "com.android.vending")
+    status.set(name+" をGoogle Playでインストール後、再度接続更新してください")
 
 def launch():
     adb("shell", "monkey", "-p", APPS[app.get()], "-c", "android.intent.category.LAUNCHER", "1")
@@ -89,7 +101,7 @@ avd_box.pack(fill="x")
 device_box = ttk.Combobox(root, textvariable=serial, state="readonly")
 device_box.pack(fill="x")
 ttk.Combobox(root, textvariable=app, values=list(APPS), state="readonly").pack(fill="x")
-for title, fn in [("接続更新",refresh),("Android起動",start),("アプリ起動",launch),("画面取得",capture),("画像転送",image_import)]:
+for title, fn in [("接続更新",refresh),("Android起動",start),("標準アプリのインストール",install_apps),("アプリ起動",launch),("画面取得",capture),("画像転送",image_import)]:
     ttk.Button(root,text=title,command=safe(fn)).pack(fill="x")
 ttk.Label(root,textvariable=status).pack()
 preview.pack()
