@@ -1,0 +1,5 @@
+import {hasConsent} from './consent-policy.ts';
+import {consentFor,type Actor} from './policy.ts';
+import type {Body} from './body.ts';
+type BodyActor=Actor&{body?:Body};
+export function restoreActorConsent(n:BodyActor){const c=n.consent;const scopes=['bodySimulation','sensorySimulation','suggestionSimulation','memorySharing'];const valid=!!c&&!!c.decisions&&typeof c.decisions==='object'&&!Array.isArray(c.decisions)&&Array.isArray(c.history)&&Object.entries(c.decisions).every(([k,v])=>scopes.includes(k)&&['granted','denied','revoked'].includes(v))&&c.history.every(e=>e&&scopes.includes(e.scope)&&['granted','denied','revoked'].includes(e.decision)&&Number.isFinite(e.at));if(!valid){delete n.consent;n.suggestionActive=false;if(n.body){n.body.enabled=false;n.body.signals={};n.body.sensitivity=1;}}if(!hasConsent(consentFor(n),'bodySimulation')&&n.body){n.body.enabled=false;n.body.signals={};}if(!hasConsent(consentFor(n),'sensorySimulation')&&n.body)n.body.signals={};if(!hasConsent(consentFor(n),'suggestionSimulation')){n.suggestionActive=false;if(n.body)n.body.sensitivity=1;}}
