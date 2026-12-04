@@ -110,3 +110,6 @@ test('intent structure and conservative fallback',()=>{assert.equal(analyzeInten
 test('10000 synthetic intent classifications',()=>{for(let i=0;i<2500;i++){assert.equal(analyzeIntent('資料'+i+'を説明してください')[0].intent,'request');assert.equal(analyzeIntent('資料'+i+'は何？')[0].intent,'question');assert.equal(analyzeIntent('もし資料'+i+'があるなら')[0].intent,'conditional');assert.equal(analyzeIntent('私は資料'+i+'を読む')[0].intent,'statement');}});
 
 test('private residence and hobby facts',()=>{let f=updateFacts([],1,'私は京都に住んでいます');f=updateFacts(f,1,'私は大阪に住んでいます');f=updateFacts(f,1,'私の趣味は将棋です');assert.match(everydayReply('私の住んでいる場所はどこ？',1,[],f)!,/大阪/);assert.equal(f.filter(x=>x.relation==='residence').length,1);assert.match(everydayReply('私の趣味は何？',1,[],f)!,/将棋/);});
+
+import {observeContext,contextReply} from './context-reasoning.ts';
+test('private causal context survives serialization',()=>{let s=observeContext(undefined,'将棋について話そう');s=observeContext(s,'原因：雨、結果：地面が濡れる');s=JSON.parse(JSON.stringify(s));assert.match(contextReply('それについて話して',s)!,/将棋/);assert.match(contextReply('地面が濡れるの原因は何？',s)!,/雨/);assert.match(contextReply('もし雨ならどうなる？',s)!,/地面が濡れる/);assert.match(contextReply('地面が濡れるの原因は何？',observeContext(undefined,''))!,/教わっていない/);});
