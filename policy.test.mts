@@ -104,3 +104,7 @@ test('persistent facts survive history eviction and serialization',()=>{let fact
 
 import {interpretTouch,sensorCommand,parts} from './body.ts';
 test('independent ordinary finger sensors',()=>{const a=newBody(),b=newBody();a.enabled=true;b.enabled=true;assert.equal(parts.length,16);assert.ok(sensorCommand(a,'左人差し指の触覚テスト'));assert.ok((a.signals.leftIndex?.touch??0)>0);assert.equal(a.signals.rightIndex,undefined);assert.equal(b.signals.leftIndex,undefined);const before=JSON.stringify(a);assert.equal(interpretTouch(a,'右親指に触れたらどう感じる？')?.prediction,true);assert.equal(JSON.stringify(a),before);decayBody(a,60000);assert.ok((a.signals.leftIndex?.touch??1)<0.1);});
+
+import {analyzeIntent,intentFallback} from './intent-engine.ts';
+test('intent structure and conservative fallback',()=>{assert.equal(analyzeIntent('私は本を読む。')[0].object,'本');assert.equal(analyzeIntent('昨日は行かなかった。')[0].time,'past');assert.equal(analyzeIntent('もし雨なら？')[0].intent,'conditional');assert.equal(analyzeIntent('掃除してください')[0].intent,'request');assert.match(intentFallback('掃除してください')!,/実行できない/);assert.equal(analyzeIntent('こんにちは。元気ですか？').length,2);});
+test('10000 synthetic intent classifications',()=>{for(let i=0;i<2500;i++){assert.equal(analyzeIntent('資料'+i+'を説明してください')[0].intent,'request');assert.equal(analyzeIntent('資料'+i+'は何？')[0].intent,'question');assert.equal(analyzeIntent('もし資料'+i+'があるなら')[0].intent,'conditional');assert.equal(analyzeIntent('私は資料'+i+'を読む')[0].intent,'statement');}});
