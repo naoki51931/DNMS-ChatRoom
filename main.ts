@@ -21,7 +21,15 @@ import {newMemory,remember,integrate,recall,archiveExpired,storeArchive,type Mem
 import {consentFor,updateSuggestion,feelings,adjust,recipients,appendChat,type Actor,type ChatEntry} from './policy';
 const el=<T extends HTMLElement>(id:string)=>document.getElementById(id) as T;
 type BodyActor=Actor&{body?:Body};
-const fresh=():BodyActor=>({action:'チャット待機',mined:0,auto:true,items:{}});
+const fresh=():BodyActor=>{
+ const n:BodyActor={action:'チャット待機',mined:0,auto:true,items:{}};
+ const consent=consentFor(n),mood=feelings(n);
+ const context={suggestionActive:false,fatigue:mood.fatigue,fear:mood.fear};
+ const bodyAllowed=decideDiagnosticConsent(consent,'bodySimulation',context);
+ const sensoryAllowed=bodyAllowed&&decideDiagnosticConsent(consent,'sensorySimulation',context);
+ n.body=newBody();n.body.enabled=bodyAllowed&&sensoryAllowed;
+ return n;
+};
 let dialogue:Dialogue|null=null;let round=0;let globalLevel=0,individual:Record<number,number>={};const clamp=(v:number)=>Number.isFinite(v)?Math.max(0,Math.min(100,Math.round(v))):0;const level=(id:number)=>individual[id]??globalLevel;
 type EmotionEvent={at:number;owner:number;other:number;reason:string;before:ReturnType<typeof feelings>;after:ReturnType<typeof feelings>;gaugeBefore?:number;gaugeAfter?:number};
 let emotionMemory:EmotionEvent[]=[];
