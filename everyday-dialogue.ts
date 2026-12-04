@@ -39,6 +39,7 @@ export function everydayReply(input:string,id:number,history:Turn[]):string|null
  if(/^(元気|調子はどう|最近どう|元気ですか)$/.test(q))return '会話できる状態だよ。そっちはどう？';
  if(/^(ありがとう(?:ございます)?|助かったよ)$/.test(q))return 'どういたしまして。また話そうね。';
  if(/^(おやすみ|またね|さようなら|バイバイ)$/.test(q))return 'また話そうね。';
+ if(/(?:して|やって|触って|いじって|見せて|聞いて|手伝って)(?:ください|くれる|ほしい)?$/.test(q)&&!/教えて|説明して|話して|移動して|採掘して/.test(q))return 'なんで？';
  const changes=preferenceChanges(q);
  const added=changes.filter(c=>c.positive).map(c=>c.target);
  if(added.length)return added.join('と')+'が好きなんだね。どんなところが好きなの？';
