@@ -66,3 +66,20 @@ CI run 47248780977: 7 tests passed; 24/64/128/256 actors, serialized actor data 
 CI run [47251745360](https://github.com/naoki51931/DNMS-ChatRoom/actions/runs/47251745360): 16 passed, 0 failed. 256 actors × 1,440 simulated minutes = 368,640 actor cycles; 24 in-memory save/restore cycles; 6,144 episodes and unique MIP references. Elapsed 1,029.542 ms, p95 minute 1.063 ms, CPU 1,287.813 ms, final heap 38,760,464 bytes, final serialized payload 1,549,829 bytes. Pages run 47251745258 succeeded.
 
 実時間24時間のブラウザ試験ではない。ヒープ値は終了時点でありピークではない。保存はメモリ上の模擬Storageであり、実際のlocalStorage容量・IndexedDB・DOM描画・複数タブは未検証。最終容量はMIP統合後の単一ペイロードでありバックアップを含まない。保存容量の増加を優先課題とする。記憶共有同意の実行時ゲートは未実装。
+
+
+## 今後実装・検証する項目（2026-12-04）
+
+以下は今後の開発ロードマップとし、現時点の実装完了条件には含めない。
+
+- 記憶同期APIの自動通信テスト・本番接続検証
+- 24時の双方向同期競合対策・統合世代の確定
+- NPCの永続UUID統一
+- Minecraft版DNMSとの記憶統合
+- 共通人格・感情・長期目標のアプリ間同期
+- LLMによる人格統一性評価
+- 通信切断・再起動・記憶復旧試験
+- 24・64・128・256人の総合負荷・耐久試験
+- 同期サーバーの本番稼働・総合品質評価
+
+既存の同期APIとブラウザ接続コードは維持する。実通信・本番稼働は未検証。直近のCI確認とnpm脆弱性調査は別途扱う。
