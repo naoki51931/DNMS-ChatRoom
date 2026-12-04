@@ -63,3 +63,27 @@ test('invalid save structure rejected',()=>{for(const raw of ['{','null','{"acto
 
 test('legacy saves migrate on write',()=>{for(const version of [undefined,1]){const s=testStore();s.setItem(SAVE_KEY,JSON.stringify({schemaVersion:version,actors:[{action:'legacy',items:{}}]}));const loaded=loadSave(s);assert.equal(loaded.state.actors[0].action,'legacy');writeSave(s,loaded.state);assert.equal(JSON.parse(s.getItem(SAVE_KEY)!).schemaVersion,2);}});
 test('unsupported save version is not overwritten automatically',()=>{const s=testStore();const raw=JSON.stringify({schemaVersion:99,actors:[{action:'future',items:{}}]});s.setItem(SAVE_KEY,raw);assert.throws(()=>loadSave(s),RangeError);assert.throws(()=>writeSave(s,{actors:[{action:'new',items:{}}]}),RangeError);assert.equal(s.getItem(SAVE_KEY),raw);assert.equal(s.getItem(BACKUP_KEY),null);});
+
+import {newBody,stimulate,decayBody,type Body} from './body.ts';
+import {newMotivation,embodiedGoal,interact,type Motivation} from './motivation.ts';
+import {newMemory,remember,integrate} from './memory.ts';
+test('integrated 256 actors across 1440 simulated minutes',()=>{
+ const start=performance.now(),cpu=process.cpuUsage(),samples:number[]=[];const store=testStore(),count=256,base=Date.now();
+ let actors:(Actor&{body:Body;motivation:Motivation})[]=Array.from({length:count},()=>({action:'idle',mined:0,auto:true,items:{},body:newBody(),motivation:newMotivation()}));
+ let memory=newMemory(),chat:ChatEntry[]=[];
+ for(const a of actors){const c=actorConsent(a),m={suggestionActive:false,fatigue:0,fear:10};decideDiagnosticConsent(c,'bodySimulation',m);decideDiagnosticConsent(c,'sensorySimulation',m);a.body.enabled=true;}
+ for(let minute=0;minute<1440;minute++){
+ const t=performance.now(),at=base+minute*60000;
+ for(let i=0;i<count;i++){const a=actors[i],c=actorConsent(a);
+ if(minute===720&&i%2===0){recordConsent(c,'sensorySimulation','revoked',{source:'player',suggestionActive:false});restoreActorConsent(a);}
+ if(hasConsent(c,'sensorySimulation')&&minute%60===0)stimulate(a.body,'leftHand','touch',50,1000,at);
+ decayBody(a.body,60000);const mood=feelings(a);a.motivation.goal=embodiedGoal(mood,a.motivation.goal,a.body);
+ assert.equal(hasConsent(c,'sensorySimulation'),minute<720||i%2===1);assert.ok(a.motivation.goal);
+ if(minute%60===0){const other=(i+1)%count+1;interact(a.motivation,other,'neutral',at);decideChat(a,'ありがとう');appendChat(chat,{tick:minute,from:i+1,to:other,text:'ありがとう'});remember(memory,i+1,other,'ありがとう',at);}
+ }
+ if(minute%60===59){writeSave(store,{actors,memory,chat});const restored=loadSave(store);assert.equal(restored.recovered,false);({actors,memory,chat}=restored.state);assert.equal(actors.length,count);assert.equal(new Set(actors.map(a=>a.body)).size,count);assert.ok(chat.length<=500);}
+ samples.push(performance.now()-t);
+ }
+ assert.equal(memory.episodes.length,6144);assert.equal(integrate(memory,'simulated-day',base+86400000),6144);assert.equal(integrate(memory,'simulated-day',base+86400000),0);assert.equal(new Set(memory.shared.map(r=>r.id)).size,6144);
+ const used=process.cpuUsage(cpu);samples.sort((a,b)=>a-b);console.log(JSON.stringify({integrated:true,actors:count,simulatedMinutes:1440,actorCycles:count*1440,restoreCycles:24,episodes:memory.episodes.length,elapsedMs:performance.now()-start,p95MinuteMs:samples[Math.ceil(samples.length*.95)-1],cpuMs:(used.user+used.system)/1000,heapBytes:process.memoryUsage().heapUsed,serializedBytes:Buffer.byteLength(JSON.stringify({actors,memory,chat}))}));
+});
