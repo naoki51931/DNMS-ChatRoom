@@ -116,3 +116,11 @@ test('private causal context survives serialization',()=>{let s=observeContext(u
 
 import {ordinaryReaction} from './ordinary-reaction.ts';
 test('ordinary touch intensity feedback',()=>{assert.equal(ordinaryReaction('touch',5),null);assert.match(ordinaryReaction('touch',15)!.text,/くすぐったい/);assert.match(ordinaryReaction('touch',25)!.text,/こそばゆい/);assert.equal(ordinaryReaction('touch',70)!.emotion,'fear');});
+
+import {recall as mipRecall} from './memory.ts';
+for(const count of [24,64,128,256])test('MIP conversation recall across '+count+' NPCs',()=>{
+ const m=newMemory();const text='明日の集合場所は青い時計台、合言葉は銀色のリンゴ';const id=remember(m,0,1,text);remember(m,1,0,'青い時計台で会おうね');
+ for(let n=1;n<=count;n++)assert.equal(mipRecall(m,n,'合言葉を覚えてる？'.replace('を','')).some(e=>e.id===id),n===1);
+ assert.equal(integrate(m,'test-day'),2);assert.equal(integrate(m,'test-day'),0);
+ const restored=JSON.parse(JSON.stringify(m));let passed=0;for(let n=1;n<=count;n++){const found=mipRecall(restored,n,'合言葉覚えてる？');assert.ok(found.some(e=>e.id===id&&e.text===text),'NPC '+n);passed++;}assert.equal(restored.episodes.filter((e:any)=>e.id===id).length,1);console.log('MIP recall '+passed+'/'+count);
+});
