@@ -31,3 +31,17 @@ for(const count of [24,64,128,256])test('consent isolation at '+count+' actors',
  assert.equal(new Set(restored.map(actorConsent)).size,count);
  console.log(JSON.stringify({actors:count,elapsedMs:performance.now()-start,serializedBytes:Buffer.byteLength(json)}));
 });
+
+ test('256 actors across 24 simulated hours with periodic persistence',()=>{
+ const start=performance.now();const count=256;
+ let actors:ConsentActor[]=Array.from({length:count},()=>({action:'idle',mined:0,auto:false,items:{}}));
+ const mood={suggestionActive:false,fatigue:0,fear:10};
+ for(const a of actors){assert.equal(decideDiagnosticConsent(actorConsent(a),'bodySimulation',mood),true);assert.equal(decideDiagnosticConsent(actorConsent(a),'sensorySimulation',mood),true);}
+ for(let minute=0;minute<1440;minute++){
+ if(minute===720)for(let i=0;i<count;i+=2)recordConsent(actorConsent(actors[i]),'sensorySimulation','revoked',{source:'player',suggestionActive:false});
+ for(let i=0;i<count;i++){const c=actorConsent(actors[i]);assert.equal(hasConsent(c,'sensorySimulation'),minute<720||i%2===1);assert.equal(hasConsent(c,'suggestionSimulation'),false);}
+ if(minute%60===59)actors=JSON.parse(JSON.stringify(actors));
+ }
+ assert.equal(new Set(actors.map(actorConsent)).size,count);
+ console.log(JSON.stringify({simulatedHours:24,actors:count,actorChecks:count*1440,restoreCycles:24,elapsedMs:performance.now()-start,serializedBytes:Buffer.byteLength(JSON.stringify(actors))}));
+ });
