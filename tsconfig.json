@@ -10,7 +10,8 @@
       "DOM",
       "ES2022.Intl"
     ],
-    "resolveJsonModule": true
+    "resolveJsonModule": true,
+    "allowImportingTsExtensions": true
   },
   "include": [
     "main.ts",
