@@ -1,7 +1,7 @@
 import {selectAnswer,type Candidate} from './answer-evaluation';
 import {contextualAnswer} from './context-generation';
 import {newGrammar,observeGrammar,type GrammarMemory} from './grammar-learning';
-import {newMotivation,embodiedGoal,interact,type Motivation} from './motivation';
+import {newMotivation,embodiedGoal,planGoalAction,interact,type Motivation} from './motivation';
 import {calibrateSense,newBody,stimulate,decayBody,type Body} from './body';
 import {parseClause} from './grammar';
 import {generate,knowledgeQuestion} from './generation';
@@ -52,7 +52,7 @@ function renderBody(){bodyContent.replaceChildren();if(!selected){bodyContent.te
 let bodyClock=Date.now();setInterval(()=>{const now=Date.now();for(const n of actors as BodyActor[])if(n.body?.enabled)decayBody(n.body,now-bodyClock);bodyClock=now;if(bodyUI.open)renderBody();},1000);
 const goalPanel=document.createElement('details');const goalTitle=document.createElement('summary');goalTitle.textContent='欲求・対人関係';const goalInfo=document.createElement('div');goalPanel.append(goalTitle,goalInfo);el('emotion').after(goalPanel);
 function renderMotivation(){if(!selected){goalInfo.textContent='NPCを選択してください';return;}const m=motivation(selected);const labels={rest:'休息',learn:'学習',socialize:'交流',explore:'探索',safety:'安全確保'};goalInfo.textContent='現在の目標：'+(m.goal?labels[m.goal]:'未決定')+' / '+Object.entries(m.relationships).slice(0,20).map(([id,r])=>name(Number(id))+' 信頼 '+r.trust+' 交流 '+r.interactions+'回').join(' / ');}
-setInterval(()=>{if(document.hidden||!el<HTMLInputElement>('auto').checked)return;for(let id=1;id<=actors.length;id++){const m=motivation(id);m.goal=embodiedGoal(feelings(actors[id-1]),m.goal,(actors[id-1] as BodyActor).body);}save();renderMotivation();},15000);
+setInterval(()=>{if(document.hidden||!el<HTMLInputElement>('auto').checked)return;for(let id=1;id<=actors.length;id++){const m=motivation(id);m.goal=embodiedGoal(feelings(actors[id-1]),m.goal,(actors[id-1] as BodyActor).body);const n=actors[id-1],a=planGoalAction(m.goal);if(a.fatigueDelta)adjust(n,'fatigue',a.fatigueDelta);if(n.action!==a.description){n.action=a.description;remember(memory,id,id,'自律行動計画：'+a.description);}}save();renderMotivation();},15000);
 const grammarPanel=document.createElement('details');const grammarTitle=document.createElement('summary');grammarTitle.textContent='文法学習記憶';const grammarInfo=document.createElement('div');grammarPanel.append(grammarTitle,grammarInfo);el('emotion').after(grammarPanel);
 function renderGrammar(){grammarInfo.textContent=selected?Object.values(grammarFor(selected).patterns).sort((a,b)=>b.count-a.count).slice(0,20).map(p=>p.particles.join(' → ')+' → 述語：'+p.count+'回').join(' / ')||'未学習':'NPCを選択してください';}
 const mip=document.createElement('button');mip.textContent='MIP実行・ログ';el('group').after(mip);const day=()=>new Date().toLocaleDateString('sv-SE');const runMip=()=>{integrate(memory,day());const reviews=review(semantic);for(let i=0;i<reviews.length;i++)if(semantic.entries[i].teacher!==0)semantic.entries[i].confidence=reviews[i].confidence;save();void archiveOld();};mip.onclick=()=>{runMip();alert(memory.logs.slice(-20).map(l=>new Date(l.at).toLocaleString()+' 統合 '+l.count+'件 / 新規 '+l.added+'件').join('\n'));};setInterval(()=>{if(memory.lastDay!==day())runMip();},30000);if(!memory.lastDay){memory.lastDay=day();save();}else if(memory.lastDay!==day())runMip();void archiveOld();setInterval(archiveOld,60000);list();render();if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(console.warn);
