@@ -98,3 +98,6 @@ test('multiple preferences, targeted correction and denial',()=>{const h=[{from:
 
 import {structuredFacts} from './everyday-dialogue.ts';
 test('structured relation prototype',()=>{const h=[{from:0,to:1,text:'私は本を持っています'},{from:0,to:1,text:'私の職業はSEです'},{from:0,to:1,text:'私は本を持っていない'},{from:0,to:1,text:'私の職業は教師です'}];assert.equal(structuredFacts(h,1).find(f=>f.relation==='owns')?.positive,false);assert.match(everydayReply('私の職業は何？',1,h)!,/教師/);assert.equal(structuredFacts(h,2).length,0);});
+
+import {updateFacts,clarify} from './dialogue-extension.ts';
+test('persistent facts survive history eviction and serialization',()=>{let facts=updateFacts([],1,'将棋が好き');facts=updateFacts(facts,1,'囲碁も好き');facts=JSON.parse(JSON.stringify(facts));assert.match(everydayReply('私の好きなものは何？',1,[],facts)!,/将棋と囲碁/);assert.equal(updateFacts(facts,2,'音楽が好き').length,1);assert.match(clarify('掃除しろ')!,/できない/);});
