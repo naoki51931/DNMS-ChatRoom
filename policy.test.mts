@@ -45,3 +45,12 @@ for(const count of [24,64,128,256])test('consent isolation at '+count+' actors',
  assert.equal(new Set(actors.map(actorConsent)).size,count);
  console.log(JSON.stringify({simulatedHours:24,actors:count,actorChecks:count*1440,restoreCycles:24,elapsedMs:performance.now()-start,serializedBytes:Buffer.byteLength(JSON.stringify(actors))}));
  });
+
+import {restoreActorConsent} from './restore-consent.ts';
+test('legacy and malformed consent fail closed',()=>{
+ for(const consent of [undefined,null,{decisions:{bodySimulation:'invalid'},history:[]},{decisions:{bodySimulation:'granted'},history:null}]){
+ const a=JSON.parse(JSON.stringify({action:'idle',mined:0,auto:false,items:{},consent,suggestionActive:true,body:{enabled:true,signals:{leftHand:{touch:50}},sensitivity:5,memory:[]}}));
+ restoreActorConsent(a);assert.equal(hasConsent(actorConsent(a),'bodySimulation'),false);assert.equal(a.body.enabled,false);assert.deepEqual(a.body.signals,{});assert.equal(a.suggestionActive,false);assert.equal(a.body.sensitivity,1);
+ }
+});
+test('valid diagnostic consent survives recovery',()=>{const a:ConsentActor={action:'idle',mined:0,auto:false,items:{}};decideDiagnosticConsent(actorConsent(a),'bodySimulation',{suggestionActive:false,fatigue:0,fear:10});restoreActorConsent(a);assert.equal(hasConsent(actorConsent(a),'bodySimulation'),true);});
