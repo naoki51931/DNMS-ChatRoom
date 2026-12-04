@@ -95,3 +95,6 @@ test('multi-turn dialogue follows local context and corrections',()=>{const h=[{
 
 import {preferences} from './everyday-dialogue.ts';
 test('multiple preferences, targeted correction and denial',()=>{const h=[{from:0,to:1,text:'将棋が好き'},{from:0,to:1,text:'囲碁も好き'},{from:0,to:1,text:'チェスも好き'},{from:0,to:2,text:'音楽が好き'}];assert.deepEqual(preferences(h,1),['将棋','囲碁','チェス']);h.push({from:0,to:1,text:'囲碁は好きじゃなくなった'},{from:0,to:1,text:'訂正、将棋ではなく麻雀が好き'});assert.deepEqual(preferences(h,1),['チェス','麻雀']);assert.deepEqual(preferences(h,2),['音楽']);assert.match(everydayReply('私の好きなものは何？',1,h)!,/チェスと麻雀/);});
+
+import {structuredFacts} from './everyday-dialogue.ts';
+test('structured relation prototype',()=>{const h=[{from:0,to:1,text:'私は本を持っています'},{from:0,to:1,text:'私の職業はSEです'},{from:0,to:1,text:'私は本を持っていない'},{from:0,to:1,text:'私の職業は教師です'}];assert.equal(structuredFacts(h,1).find(f=>f.relation==='owns')?.positive,false);assert.match(everydayReply('私の職業は何？',1,h)!,/教師/);assert.equal(structuredFacts(h,2).length,0);});
