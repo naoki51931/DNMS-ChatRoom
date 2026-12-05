@@ -36,16 +36,39 @@ try:
     time.sleep(1.5)
     ns=nodes()
     if room(ns) or not any(n.get("package")==pkg for n in ns): raise RuntimeError("Image viewer not confirmed")
-    saves=[n for n in ns if n.get("package")==pkg and n.get("clickable")=="true" and (n.get("content-desc") or n.get("text")) in ("保存","画像を保存","ダウンロード","Save","Download","保存 ボタン","ダウンロード ボタン")]
+    def save_buttons(ns, multiple=False):
+        found = []
+        for n in ns:
+            if n.get("package") != pkg or n.get("enabled") == "false": continue
+            label = (n.get("content-desc") or n.get("text") or "").strip()
+            label = label.replace("　", " ")
+            single = label in ("保存","画像を保存","ダウンロード","Save","Download","保存 ボタン","ダウンロード ボタン")
+            multi = bool(re.fullmatch(r"(?:[0-9０-９]+\s*枚\s*(?:を\s*)?(?:ダウンロード|保存)(?:する)?|(?:ダウンロード|保存)\s*[\(（]?[0-9０-９]+\s*枚[\)）]?)(?:\s*ボタン)?", label))
+            if (multi if multiple else single) and len(bounds(n)) == 4:
+                found.append(n)
+        unique = {bounds(n): n for n in found}
+        return list(unique.values())
     data=None
-    if len(saves)==1:
-        tap(saves[0])
-        for _ in range(5):
+    saves=save_buttons(ns)
+    multi=save_buttons(ns, True) if pkg=="jp.naver.line.android" else []
+    if len(saves)==1 or len(multi)==1:
+        tap(saves[0] if len(saves)==1 else multi[0])
+        for _ in range(12):
             time.sleep(1)
-            new=[p for p in files()-before if re.search(r"\.(png|jpe?g|webp)$",p,re.I)]
+            current=nodes() if _ in (0,2) else []
+            if current and pkg=="jp.naver.line.android":
+                choices=save_buttons(current, True)
+                if len(choices)==1 and (not multi or bounds(choices[0])!=bounds(multi[0])):
+                    tap(choices[0])
+                    multi=choices
+            new=sorted(p for p in files()-before if re.search(r"\.(png|jpe?g|webp)$",p,re.I))
             if len(new)==1:
                 import shlex
                 data=run("exec-out","cat",shlex.quote(new[0]))
+                break
+            if len(new)>1:
+                # Do not guess which downloaded file corresponds to this tile.
+                # Preserve the current tile via viewer capture instead.
                 break
     if not data:
         ns=nodes()
