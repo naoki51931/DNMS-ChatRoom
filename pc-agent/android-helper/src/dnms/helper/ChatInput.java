@@ -23,8 +23,13 @@ public class ChatInput extends Instrumentation {
   for(int i=0;i<n.getChildCount();i++)collect(n.getChild(i),id,out);
  }
  private AccessibilityNodeInfo checked(UiAutomation ui,String pkg,String titleId,String title){
-  AccessibilityNodeInfo root=ui.getRootInActiveWindow();
-  if(root==null||!pkg.contentEquals(root.getPackageName()))throw new IllegalStateException("Wrong app");
+  AccessibilityNodeInfo root=null;
+  for(int attempt=0;attempt<12;attempt++){
+   root=ui.getRootInActiveWindow();
+   if(root!=null&&pkg.equals(String.valueOf(root.getPackageName())))break;
+   android.os.SystemClock.sleep(250);
+  }
+  if(root==null||!pkg.equals(String.valueOf(root.getPackageName())))throw new IllegalStateException("Wrong app: expected "+pkg+", active="+(root==null?"null":root.getPackageName()));
   AccessibilityNodeInfo heading=unique(root,titleId);
   if(!title.contentEquals(titleId.startsWith("desc:")?heading.getContentDescription():(heading.getText()==null?"":heading.getText())))throw new IllegalStateException("Wrong conversation");
   return root;
@@ -40,6 +45,9 @@ public class ChatInput extends Instrumentation {
    String text=new String(Base64.decode(args.getString("text64"),Base64.DEFAULT),StandardCharsets.UTF_8);
    if(title.isEmpty()||text.isEmpty()||text.length()>240)throw new IllegalArgumentException("Invalid text");
    UiAutomation ui=getUiAutomation();
+   android.accessibilityservice.AccessibilityServiceInfo info=ui.getServiceInfo();
+   info.flags |= android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS | android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
+   ui.setServiceInfo(info);
    AccessibilityNodeInfo root=checked(ui,pkg,titleId,title);
    AccessibilityNodeInfo input=unique(root,inputId);
    if(!input.isEditable()||!input.isEnabled()||input.isPassword()||!input.isVisibleToUser()||(input.getText()!=null&&input.getText().length()>0))throw new IllegalStateException("Input unavailable or not empty");
