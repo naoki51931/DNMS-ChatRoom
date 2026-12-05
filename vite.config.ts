@@ -3,11 +3,11 @@ import {execFile} from 'node:child_process';
 import {join} from 'node:path';
 export default defineConfig({plugins:[{name:'dnms-android-screen',configureServer(server){
  if(process.env.DNMS_PC_AGENT!=='1')return;
- let lastSend=0,sending=false;
+ let lastSend=0,sending=false,reading=false;
  server.middlewares.use('/__dnms/android/send',async(req,res)=>{
  const host=req.headers.host??'';
  if(req.method!=='POST'||req.headers['x-dnms-screen']!=='1'||!/^127\.0\.0\.1:\d+$/.test(host)||req.headers.origin!=='http://'+host){res.statusCode=403;res.end();return;}
- if(sending||Date.now()-lastSend<60000){res.statusCode=429;res.end();return;}
+ if(reading||sending||Date.now()-lastSend<60000){res.statusCode=429;res.end();return;}
  sending=true;
  try{
  let raw='';for await(const chunk of req){raw+=chunk;if(raw.length>8192)throw Error('Request too large');}
@@ -27,16 +27,19 @@ export default defineConfig({plugins:[{name:'dnms-android-screen',configureServe
  server.middlewares.use('/__dnms/android/text',(req,res)=>{
  const host=req.headers.host??'';
  if(req.method!=='POST'||req.headers['x-dnms-screen']!=='1'||!/^127\.0\.0\.1:\d+$/.test(host)||req.headers.origin!=='http://'+host){res.statusCode=403;res.end();return;}
+ if(sending||reading){res.statusCode=409;res.end('Android操作中');return;}
+ reading=true;
  const sdk=process.env.ANDROID_HOME||process.env.ANDROID_SDK_ROOT||join(process.env.LOCALAPPDATA||'','Android','Sdk');
  const adb=join(sdk,'platform-tools','adb.exe');
+ const fail=(message:string)=>{reading=false;res.statusCode=503;res.end(message);};
  execFile(adb,['devices'],{timeout:5000},(err,out)=>{
  const devices=out?.split(/\r?\n/).filter(s=>/^emulator-\d+\s+device$/.test(s.trim())).map(s=>s.split(/\s+/)[0])??[];
- if(err||devices.length!==1){res.statusCode=503;res.end();return;}
- execFile(adb,['-s',devices[0],'shell','uiautomator','dump','/data/local/tmp/dnms-window.xml'],{timeout:15000},error=>{
- if(error){res.statusCode=503;res.end();return;}
+ if(err||devices.length!==1){fail(err?'ADB: '+err.message:'接続済みエミュレーターが1台必要: '+devices.length);return;}
+ execFile(adb,['-s',devices[0],'shell','uiautomator','dump','/data/local/tmp/dnms-window.xml'],{timeout:15000},(error,stdout,stderr)=>{
+ if(error||!stdout.includes('dumped to')){fail('UI dump: '+(stderr||stdout||error?.message||'unknown'));return;}
  execFile(adb,['-s',devices[0],'shell','cat','/data/local/tmp/dnms-window.xml'],{timeout:5000,maxBuffer:2*1024*1024},(error,xml)=>{
- if(error){res.statusCode=503;res.end();return;}
- res.setHeader('Content-Type','application/xml; charset=utf-8');res.setHeader('Cache-Control','no-store');res.end(xml);
+ if(error){fail('UI read: '+error.message);return;}
+ reading=false;res.setHeader('Content-Type','application/xml; charset=utf-8');res.setHeader('Cache-Control','no-store');res.end(xml);
  });
  });
  });
