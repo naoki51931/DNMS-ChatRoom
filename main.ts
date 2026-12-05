@@ -157,6 +157,11 @@ if(location.hostname==='127.0.0.1'){
  const bounds=imageBounds(before),confirmed=imageBounds(after);
  let payload=blob;
  if(bounds.length===1&&JSON.stringify(bounds)===JSON.stringify(confirmed)){
+ status.textContent='投稿画像を拡大・保存中';
+ const original=await fetch('/__dnms/android/image',{method:'POST',headers:{'X-DNMS-Screen':'1','Content-Type':'application/json'},body:JSON.stringify({room,bounds:bounds[0].match(/\d+/g)!.map(Number)}),signal:AbortSignal.timeout(250000)});
+ if(!original.ok)throw Error(await original.text());const result=await original.json();await verify();if(sessionStorage.getItem('dnms.android.vision')!=='1')throw Error('画像送信許可が解除されました');const bytes=Uint8Array.from(atob(result.data),v=>v.charCodeAt(0));const mime=bytes[0]===255&&bytes[1]===216?'image/jpeg':bytes[0]===137&&bytes[1]===80?'image/png':String.fromCharCode(...bytes.slice(8,12))==='WEBP'?'image/webp':'';if(!mime)throw Error('画像形式不明');const url='data:'+mime+';base64,'+result.data;window.dispatchEvent(new CustomEvent('dnms-android-screen',{detail:url}));status.textContent=result.mode==='download'?'保存画像を解析中':'拡大画像を解析中';return url;
+ }
+ if(bounds.length===1&&JSON.stringify(bounds)===JSON.stringify(confirmed)){
  const p=bounds[0].match(/\d+/g)!.map(Number);const bitmap=await createImageBitmap(blob);
  try{if(p[0]>=0&&p[1]>=0&&p[2]<=bitmap.width&&p[3]<=bitmap.height){const canvas=document.createElement('canvas');canvas.width=p[2]-p[0];canvas.height=p[3]-p[1];const ctx=canvas.getContext('2d');if(ctx){ctx.drawImage(bitmap,p[0],p[1],canvas.width,canvas.height,0,0,canvas.width,canvas.height);payload=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(v=>v?resolve(v):reject(Error('画像切り出し失敗')),'image/png'));status.textContent='投稿画像を切り出し済み';}}}finally{bitmap.close();}
  }
