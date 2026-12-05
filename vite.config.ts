@@ -40,7 +40,7 @@ export default defineConfig({plugins:[{name:'dnms-android-screen',configureServe
  if(devices.length!==1)throw Error('Exactly one emulator required');
  lastSend=Date.now();
  const b64=(v:string)=>Buffer.from(v,'utf8').toString('base64');
- const out=await run(['-s',devices[0],'shell','am','instrument','-w','-e','package',pkg,'-e','titleId',pkg==='com.cdcraft.tomo.app'?'desc64:'+b64(d.title):d.titleId,'-e','inputId',d.inputId,'-e','sendId',pkg==='com.cdcraft.tomo.app'?'desc64:'+b64('送信'):d.sendId,'-e','title64',b64(d.title),'-e','text64',b64(d.text),'-e','send','1','dnms.helper/.ChatInput']);
+ const out=await run(['-s',devices[0],'shell','am','instrument','-w','-e','package',pkg,'-e','titleId',pkg==='com.cdcraft.tomo.app'?'desc64:'+b64(d.title):d.titleId,'-e','inputId',d.inputId,'-e','sendId',pkg==='com.cdcraft.tomo.app'?'desc64:'+b64('送信'):d.sendId,'-e','title64',b64(d.title),'-e','text64',b64(pkg==='jp.naver.line.android'?'（奈央）'+d.text.replace(/^(?:（奈央）)+/,'').slice(0,236):d.text),'-e','send','1','dnms.helper/.ChatInput']);
  if(!out.includes('DNMS_SEND_CLICKED_INPUT_CLEARED'))throw Error('Android送信未確認（再送前に画面確認）: '+out.trim().slice(0,1500));
  res.end('DNMS_SEND_CLICKED_INPUT_CLEARED');
  }catch(e){res.statusCode=503;res.end(String(e));}finally{sending=false;}
