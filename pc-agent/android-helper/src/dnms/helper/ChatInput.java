@@ -61,9 +61,16 @@ public class ChatInput extends Instrumentation {
     AccessibilityNodeInfo button=unique(checked(ui,pkg,titleId,title),sendId);
     if(!button.isClickable()||!button.isEnabled()||!button.isVisibleToUser())throw new IllegalStateException("Send unavailable");
     if(!button.performAction(AccessibilityNodeInfo.ACTION_CLICK))throw new IllegalStateException("Send action failed");
-    Thread.sleep(1000);
-    AccessibilityNodeInfo after=unique(checked(ui,pkg,titleId,title),inputId);
-    if(after.getText()!=null&&after.getText().length()>0)throw new IllegalStateException("Send unconfirmed; do not retry");
+    boolean cleared=false;
+    int remaining=-1;
+    for(int attempt=0;attempt<10;attempt++){
+     android.os.SystemClock.sleep(500);
+     AccessibilityNodeInfo after=unique(checked(ui,pkg,titleId,title),inputId);
+     CharSequence current=after.getText();
+     remaining=current==null?0:current.length();
+     if(remaining==0 || (android.os.Build.VERSION.SDK_INT>=26 && after.isShowingHintText())){cleared=true;break;}
+    }
+    if(!cleared)throw new IllegalStateException("Send click accepted but input not cleared after polling; remaining characters="+remaining+"; do not retry");
     result.putString("stream","DNMS_SEND_CLICKED_INPUT_CLEARED");
    }else result.putString("stream","DNMS_INPUT_OK");
    finish(0,result);
