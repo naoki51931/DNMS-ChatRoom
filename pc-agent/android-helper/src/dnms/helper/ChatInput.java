@@ -39,7 +39,7 @@ public class ChatInput extends Instrumentation {
   try{
    String pkg=args.getString("package"), titleId=selector(args.getString("titleId")), inputId=args.getString("inputId");
    if(!"jp.naver.line.android".equals(pkg)&&!"com.twitter.android".equals(pkg)&&!"com.cdcraft.tomo.app".equals(pkg))throw new IllegalArgumentException("Unsupported app");
-   boolean tomo="com.cdcraft.tomo.app".equals(pkg);
+   boolean tomo="com.cdcraft.tomo.app".equals(pkg), line="jp.naver.line.android".equals(pkg);
    if(titleId==null||inputId==null||!(tomo?titleId.startsWith("desc:")&&inputId.equals("class:android.widget.EditText"):titleId.startsWith(pkg+":id/")&&inputId.startsWith(pkg+":id/")))throw new IllegalArgumentException("Invalid IDs");
    String title=new String(Base64.decode(args.getString("title64"),Base64.DEFAULT),StandardCharsets.UTF_8);
    String text=new String(Base64.decode(args.getString("text64"),Base64.DEFAULT),StandardCharsets.UTF_8);
@@ -50,8 +50,8 @@ public class ChatInput extends Instrumentation {
    ui.setServiceInfo(info);
    AccessibilityNodeInfo root=checked(ui,pkg,titleId,title);
    AccessibilityNodeInfo input=unique(root,inputId);
-   if(!input.isEditable()||!input.isEnabled()||input.isPassword()||!input.isVisibleToUser()||(input.getText()!=null&&input.getText().length()>0))throw new IllegalStateException("Input unavailable or not empty");
-   if(tomo){
+   if(!input.isEditable()||!input.isEnabled()||input.isPassword()||!input.isVisibleToUser()||(input.getText()!=null&&input.getText().length()>0&&!(android.os.Build.VERSION.SDK_INT>=26&&input.isShowingHintText())))throw new IllegalStateException("Input unavailable or not empty");
+   if(tomo||line){
     if(!input.performAction(AccessibilityNodeInfo.ACTION_CLICK))throw new IllegalStateException("Input focus failed");
     android.os.SystemClock.sleep(700);
     input=unique(checked(ui,pkg,titleId,title),inputId);
@@ -65,6 +65,7 @@ public class ChatInput extends Instrumentation {
     String sendId=selector(args.getString("sendId"));
     if(sendId==null||!(tomo?sendId.equals("desc:送信"):sendId.startsWith(pkg+":id/"))||sendId.equals(inputId))throw new IllegalArgumentException("Invalid send ID");
     AccessibilityNodeInfo button=unique(checked(ui,pkg,titleId,title),sendId);
+    if(line&&!("送信".equals(String.valueOf(button.getContentDescription()))||"Send".equals(String.valueOf(button.getContentDescription()))||"送信 ボタン".equals(String.valueOf(button.getContentDescription()))))throw new IllegalStateException("LINE send button not confirmed: "+button.getContentDescription());
     if(!button.isClickable()||!button.isEnabled()||!button.isVisibleToUser())throw new IllegalStateException("Send unavailable");
     if(tomo){
      android.graphics.Rect bounds=new android.graphics.Rect();button.getBoundsInScreen(bounds);
