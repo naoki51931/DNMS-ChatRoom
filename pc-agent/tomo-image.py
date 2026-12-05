@@ -42,8 +42,8 @@ try:
             if n.get("package") != pkg or n.get("enabled") == "false": continue
             label = (n.get("content-desc") or n.get("text") or "").strip()
             label = label.replace("　", " ")
-            single = label in ("保存","画像を保存","ダウンロード","Save","Download","保存 ボタン","ダウンロード ボタン")
-            multi = bool(re.fullmatch(r"(?:[0-9０-９]+\s*枚\s*(?:を\s*)?(?:ダウンロード|保存)(?:する)?|(?:ダウンロード|保存)\s*[\(（]?[0-9０-９]+\s*枚[\)）]?)(?:\s*ボタン)?", label))
+            single = label in ("この写真のみを保存","保存","画像を保存","ダウンロード","Save","Download","保存 ボタン","ダウンロード ボタン")
+            multi = bool(re.fullmatch(r"[0-9０-９]+枚の写真をすべて保存", label)) or bool(re.fullmatch(r"(?:[0-9０-９]+\s*枚\s*(?:を\s*)?(?:ダウンロード|保存)(?:する)?|(?:ダウンロード|保存)\s*[\(（]?[0-9０-９]+\s*枚[\)）]?)(?:\s*ボタン)?", label))
             if (multi if multiple else single) and len(bounds(n)) == 4:
                 found.append(n)
         unique = {bounds(n): n for n in found}
@@ -52,13 +52,13 @@ try:
     saves=save_buttons(ns)
     multi=save_buttons(ns, True) if pkg=="jp.naver.line.android" else []
     if len(saves)==1 or len(multi)==1:
-        tap(saves[0] if len(saves)==1 else multi[0])
+        tap(multi[0] if len(multi)==1 else saves[0])
         for _ in range(12):
             time.sleep(1)
             current=nodes() if _ in (0,2) else []
             if current and pkg=="jp.naver.line.android":
                 choices=save_buttons(current, True)
-                if len(choices)==1 and (not multi or bounds(choices[0])!=bounds(multi[0])):
+                if len(choices)==1 and not multi:
                     tap(choices[0])
                     multi=choices
             new=sorted(p for p in files()-before if re.search(r"\.(png|jpe?g|webp)$",p,re.I))
