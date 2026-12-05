@@ -51,6 +51,12 @@ public class ChatInput extends Instrumentation {
    AccessibilityNodeInfo root=checked(ui,pkg,titleId,title);
    AccessibilityNodeInfo input=unique(root,inputId);
    if(!input.isEditable()||!input.isEnabled()||input.isPassword()||!input.isVisibleToUser()||(input.getText()!=null&&input.getText().length()>0))throw new IllegalStateException("Input unavailable or not empty");
+   if(tomo){
+    if(!input.performAction(AccessibilityNodeInfo.ACTION_CLICK))throw new IllegalStateException("Input focus failed");
+    android.os.SystemClock.sleep(700);
+    input=unique(checked(ui,pkg,titleId,title),inputId);
+    if(!input.isFocused())throw new IllegalStateException("Input not focused");
+   }
    Bundle value=new Bundle();value.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,text);
    if(!input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,value))throw new IllegalStateException("Input failed");
    Thread.sleep(500);
@@ -60,7 +66,15 @@ public class ChatInput extends Instrumentation {
     if(sendId==null||!(tomo?sendId.equals("desc:送信"):sendId.startsWith(pkg+":id/"))||sendId.equals(inputId))throw new IllegalArgumentException("Invalid send ID");
     AccessibilityNodeInfo button=unique(checked(ui,pkg,titleId,title),sendId);
     if(!button.isClickable()||!button.isEnabled()||!button.isVisibleToUser())throw new IllegalStateException("Send unavailable");
-    if(!button.performAction(AccessibilityNodeInfo.ACTION_CLICK))throw new IllegalStateException("Send action failed");
+    if(tomo){
+     android.graphics.Rect bounds=new android.graphics.Rect();button.getBoundsInScreen(bounds);
+     if(bounds.isEmpty())throw new IllegalStateException("Send bounds unavailable");
+     long now=android.os.SystemClock.uptimeMillis();
+     android.view.MotionEvent down=android.view.MotionEvent.obtain(now,now,android.view.MotionEvent.ACTION_DOWN,bounds.centerX(),bounds.centerY(),0);
+     android.view.MotionEvent up=android.view.MotionEvent.obtain(now,now+80,android.view.MotionEvent.ACTION_UP,bounds.centerX(),bounds.centerY(),0);
+     down.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);up.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+     try{if(!ui.injectInputEvent(down,true)||!ui.injectInputEvent(up,true))throw new IllegalStateException("Touch send unconfirmed; do not retry");}finally{down.recycle();up.recycle();}
+    }else if(!button.performAction(AccessibilityNodeInfo.ACTION_CLICK))throw new IllegalStateException("Send action failed");
     boolean cleared=false;
     int remaining=-1;
     for(int attempt=0;attempt<10;attempt++){
