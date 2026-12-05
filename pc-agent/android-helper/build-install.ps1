@@ -7,6 +7,9 @@ $platform = Get-ChildItem (Join-Path $sdk 'platforms') -Directory | Where-Object
 if (!$bt -or !$platform) { throw 'Install Android SDK build-tools and platform first' }
 $java = $env:JAVA_HOME
 if (!$java) { $java = Join-Path $env:ProgramFiles 'Android\Android Studio\jbr' }
+if (!(Test-Path (Join-Path $java 'bin\java.exe'))) { throw "Java not found at $java. Set JAVA_HOME to the Android Studio jbr directory." }
+$env:JAVA_HOME = $java
+$env:Path = (Join-Path $java 'bin') + ';' + $env:Path
 function Run($exe, [string[]]$argv) {
  & $exe @argv
  if ($LASTEXITCODE -ne 0) { throw "Failed: $exe ($LASTEXITCODE)" }
