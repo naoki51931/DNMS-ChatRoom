@@ -234,8 +234,15 @@ if(location.hostname==='127.0.0.1'){
  status.textContent='投稿画像 '+(images.length+1)+'/'+bounds.length+' を拡大・保存中';
  const original=await fetch('/__dnms/android/image',{method:'POST',headers:{'X-DNMS-Screen':'1','Content-Type':'application/json'},body:JSON.stringify({package:appId,room,bounds:bound.match(/\d+/g)!.map(Number)}),signal:AbortSignal.timeout(250000)});
  if(!original.ok)throw Error(await original.text());const result=await original.json();await verify();
- const bytes=Uint8Array.from(atob(result.data),v=>v.charCodeAt(0));const mime=bytes[0]===255&&bytes[1]===216?'image/jpeg':bytes[0]===137&&bytes[1]===80?'image/png':String.fromCharCode(...bytes.slice(8,12))==='WEBP'?'image/webp':'';if(!mime)throw Error('画像形式不明');
- const url='data:'+mime+';base64,'+result.data;images.push(url);window.dispatchEvent(new CustomEvent('dnms-android-screen',{detail:url}));
+ const batch:string[]=Array.isArray(result.images)&&result.images.length?result.images:[result.data];
+ if(appId==='jp.naver.line.android'&&result.mode!=='download')throw Error('LINE原画像の保存未確認');
+ if(batch.length>1&&batch.length!==bounds.length)throw Error('保存画像枚数と表示画像枚数が一致しません');
+ for(const data of batch){
+ const bytes=Uint8Array.from(atob(data),v=>v.charCodeAt(0));const mime=bytes[0]===255&&bytes[1]===216?'image/jpeg':bytes[0]===137&&bytes[1]===80?'image/png':String.fromCharCode(...bytes.slice(8,12))==='WEBP'?'image/webp':'';if(!mime)throw Error('画像形式不明');
+ const url='data:'+mime+';base64,'+data;images.push(url);window.dispatchEvent(new CustomEvent('dnms-android-screen',{detail:url}));
+ }
+ if(batch.length>1){if(images.length!==bounds.length)throw Error('画像枚数不一致');break;}
+
  }
  if(sessionStorage.getItem('dnms.android.vision')!=='1')throw Error('画像送信許可が解除されました');
  status.textContent=images.length+'枚の画像をまとめて解析中';return images;
