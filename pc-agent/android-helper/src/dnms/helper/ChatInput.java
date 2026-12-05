@@ -10,6 +10,7 @@ import java.util.List;
 public class ChatInput extends Instrumentation {
  private Bundle args;
  @Override public void onCreate(Bundle b){args=b;start();}
+ private String selector(String s){return s!=null&&s.startsWith("desc64:")?"desc:"+new String(Base64.decode(s.substring(7),Base64.DEFAULT),StandardCharsets.UTF_8):s;}
  private AccessibilityNodeInfo unique(AccessibilityNodeInfo root,String id){
   List<AccessibilityNodeInfo> nodes=new java.util.ArrayList<>();
   if(id.startsWith("desc:")||id.startsWith("class:"))collect(root,id,nodes);else nodes=root.findAccessibilityNodeInfosByViewId(id);
@@ -31,7 +32,7 @@ public class ChatInput extends Instrumentation {
  @Override public void onStart(){
   Bundle result=new Bundle();
   try{
-   String pkg=args.getString("package"), titleId=args.getString("titleId"), inputId=args.getString("inputId");
+   String pkg=args.getString("package"), titleId=selector(args.getString("titleId")), inputId=args.getString("inputId");
    if(!"jp.naver.line.android".equals(pkg)&&!"com.twitter.android".equals(pkg)&&!"com.cdcraft.tomo.app".equals(pkg))throw new IllegalArgumentException("Unsupported app");
    boolean tomo="com.cdcraft.tomo.app".equals(pkg);
    if(titleId==null||inputId==null||!(tomo?titleId.startsWith("desc:")&&inputId.equals("class:android.widget.EditText"):titleId.startsWith(pkg+":id/")&&inputId.startsWith(pkg+":id/")))throw new IllegalArgumentException("Invalid IDs");
@@ -47,7 +48,7 @@ public class ChatInput extends Instrumentation {
    Thread.sleep(500);
    if(!text.contentEquals(unique(checked(ui,pkg,titleId,title),inputId).getText()))throw new IllegalStateException("Input verification failed");
    if("1".equals(args.getString("send"))){
-    String sendId=args.getString("sendId");
+    String sendId=selector(args.getString("sendId"));
     if(sendId==null||!(tomo?sendId.equals("desc:送信"):sendId.startsWith(pkg+":id/"))||sendId.equals(inputId))throw new IllegalArgumentException("Invalid send ID");
     AccessibilityNodeInfo button=unique(checked(ui,pkg,titleId,title),sendId);
     if(!button.isClickable()||!button.isEnabled()||!button.isVisibleToUser())throw new IllegalStateException("Send unavailable");
