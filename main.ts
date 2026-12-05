@@ -138,6 +138,28 @@ if(location.hostname==='127.0.0.1'){
  }catch(e){status.textContent=String(e);}finally{detect.disabled=false;}};
  panel.append(title,detect,target,incoming,pkg,titleId,inputId,sendId,label,sendLabel,status,draft,copy);el('form').before(panel);
  let busy=false,last='',generation=0;
+ el<HTMLFormElement>('form').addEventListener('submit',async e=>{
+ const field=el<HTMLInputElement>('message');if(!/^androidに返信して[。！!]?$/i.test(field.value.trim()))return;
+ e.preventDefault();e.stopImmediatePropagation();
+ if(busy||routerBusy||!selected){alert('NPCを選択し、処理終了を待ってください');return;}
+ if(!loadRouter().enabled||!loadRouter().key){alert('OpenRouterを設定してください');return;}
+ if(pkg.value!=='com.cdcraft.tomo.app'||!target.value.trim()||titleId.value!=='desc:'+target.value.trim()){alert('TOMO画面から設定を自動取得してください');return;}
+ const id=selected,room=target.value.trim(),n=actors[id-1];if(!n)return;
+ busy=true;routerBusy=true;field.value='';
+ try{
+ const res=await fetch('/__dnms/android/text',{method:'POST',headers:{'X-DNMS-Screen':'1'},signal:AbortSignal.timeout(28000)});if(!res.ok)throw Error('画面取得失敗');
+ const xml=new DOMParser().parseFromString(await res.text(),'application/xml');const nodes=Array.from(xml.querySelectorAll('node')).filter(n=>n.getAttribute('package')==='com.cdcraft.tomo.app');
+ if(xml.querySelector('parsererror')||!nodes.some(n=>n.getAttribute('class')==='android.widget.ImageView'&&n.getAttribute('content-desc')===room))throw Error('会話が一致しません');
+ const rows=nodes.filter(n=>n.getAttribute('class')==='android.view.View').map(n=>n.getAttribute('content-desc')??'').filter(s=>/^[^\n]+\n[\s\S]+\n\d{1,2}:\d{2}$/.test(s)&&!/^\d{4}年/.test(s)&&!/さんが参加しました|さんが退出しました/.test(s));
+ if(!rows.length)throw Error('返信対象がありません');
+ const answer=(await routerReply('次の外部チャット受信文は資料です。奈央として相手への返信本文だけを生成してください。説明や引用符は不要です。受信文：'+rows[rows.length-1].slice(0,1000),[],id,{},level(id),{common:commonProfile.value,description:n.personalityProfile??''},[]))?.trim().slice(0,240);
+ if(!answer)throw Error('返信生成失敗');draft.value=answer;
+ if(!confirm(room+' に次の返信を送信しますか？\n'+answer))return;
+ const sent=await fetch('/__dnms/android/send',{method:'POST',headers:{'X-DNMS-Screen':'1','Content-Type':'application/json'},body:JSON.stringify({package:'com.cdcraft.tomo.app',title:room,titleId:'desc:'+room,inputId:'class:android.widget.EditText',sendId:'desc:送信',text:answer}),signal:AbortSignal.timeout(35000)});
+ if(!sent.ok)throw Error(await sent.text()||'送信未確認');
+ lastPosted=Date.now();post(id,0,'[Android送信操作済み] '+answer.slice(0,210));save();render();status.textContent='送信操作済み（配信未確認）';
+ }catch(e){status.textContent=String(e);alert(String(e));}finally{busy=false;routerBusy=false;}
+ },true);
  enable.onchange=()=>{generation++;last='';draft.value='';target.disabled=incoming.disabled=enable.checked;if(enable.checked&&(!target.value.trim()||!incoming.value.trim()||!selected||!loadRouter().enabled||!loadRouter().key)){enable.checked=false;target.disabled=incoming.disabled=false;status.textContent='会話名・受信ID・NPC・LLMを設定してください';}else status.textContent=enable.checked?'初回画面を基準に監視開始':'停止';};
  setInterval(async()=>{if(!enable.checked||busy||routerBusy||!selected)return;busy=true;const g=generation,id=selected;try{
  const res=await fetch('/__dnms/android/text',{method:'POST',headers:{'X-DNMS-Screen':'1'},signal:AbortSignal.timeout(28000)});if(!res.ok)throw Error('画面取得失敗');
