@@ -11,15 +11,21 @@ public class ChatInput extends Instrumentation {
  private Bundle args;
  @Override public void onCreate(Bundle b){args=b;start();}
  private AccessibilityNodeInfo unique(AccessibilityNodeInfo root,String id){
-  List<AccessibilityNodeInfo> nodes=root.findAccessibilityNodeInfosByViewId(id);
+  List<AccessibilityNodeInfo> nodes=new java.util.ArrayList<>();
+  if(id.startsWith("desc:")||id.startsWith("class:"))collect(root,id,nodes);else nodes=root.findAccessibilityNodeInfosByViewId(id);
   if(nodes.size()!=1)throw new IllegalStateException("Ambiguous or missing UI ID");
   return nodes.get(0);
+ }
+ private void collect(AccessibilityNodeInfo n,String id,List<AccessibilityNodeInfo> out){
+  if(n==null)return;
+  if(n.isVisibleToUser()&&(id.equals("desc:"+n.getContentDescription())||id.equals("class:"+n.getClassName())))out.add(n);
+  for(int i=0;i<n.getChildCount();i++)collect(n.getChild(i),id,out);
  }
  private AccessibilityNodeInfo checked(UiAutomation ui,String pkg,String titleId,String title){
   AccessibilityNodeInfo root=ui.getRootInActiveWindow();
   if(root==null||!pkg.contentEquals(root.getPackageName()))throw new IllegalStateException("Wrong app");
   AccessibilityNodeInfo heading=unique(root,titleId);
-  if(!title.contentEquals(heading.getText()==null?"":heading.getText()))throw new IllegalStateException("Wrong conversation");
+  if(!title.contentEquals(titleId.startsWith("desc:")?heading.getContentDescription():(heading.getText()==null?"":heading.getText())))throw new IllegalStateException("Wrong conversation");
   return root;
  }
  @Override public void onStart(){
@@ -27,7 +33,8 @@ public class ChatInput extends Instrumentation {
   try{
    String pkg=args.getString("package"), titleId=args.getString("titleId"), inputId=args.getString("inputId");
    if(!"jp.naver.line.android".equals(pkg)&&!"com.twitter.android".equals(pkg)&&!"com.cdcraft.tomo.app".equals(pkg))throw new IllegalArgumentException("Unsupported app");
-   if(titleId==null||inputId==null||!titleId.startsWith(pkg+":id/")||!inputId.startsWith(pkg+":id/"))throw new IllegalArgumentException("Invalid IDs");
+   boolean tomo="com.cdcraft.tomo.app".equals(pkg);
+   if(titleId==null||inputId==null||!(tomo?titleId.startsWith("desc:")&&inputId.equals("class:android.widget.EditText"):titleId.startsWith(pkg+":id/")&&inputId.startsWith(pkg+":id/")))throw new IllegalArgumentException("Invalid IDs");
    String title=new String(Base64.decode(args.getString("title64"),Base64.DEFAULT),StandardCharsets.UTF_8);
    String text=new String(Base64.decode(args.getString("text64"),Base64.DEFAULT),StandardCharsets.UTF_8);
    if(title.isEmpty()||text.isEmpty()||text.length()>240)throw new IllegalArgumentException("Invalid text");
@@ -41,7 +48,7 @@ public class ChatInput extends Instrumentation {
    if(!text.contentEquals(unique(checked(ui,pkg,titleId,title),inputId).getText()))throw new IllegalStateException("Input verification failed");
    if("1".equals(args.getString("send"))){
     String sendId=args.getString("sendId");
-    if(sendId==null||!sendId.startsWith(pkg+":id/")||sendId.equals(inputId))throw new IllegalArgumentException("Invalid send ID");
+    if(sendId==null||!(tomo?sendId.equals("desc:送信"):sendId.startsWith(pkg+":id/"))||sendId.equals(inputId))throw new IllegalArgumentException("Invalid send ID");
     AccessibilityNodeInfo button=unique(checked(ui,pkg,titleId,title),sendId);
     if(!button.isClickable()||!button.isEnabled()||!button.isVisibleToUser())throw new IllegalStateException("Send unavailable");
     if(!button.performAction(AccessibilityNodeInfo.ACTION_CLICK))throw new IllegalStateException("Send action failed");
