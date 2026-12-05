@@ -4,6 +4,22 @@ import {join} from 'node:path';
 export default defineConfig({plugins:[{name:'dnms-android-screen',configureServer(server){
  if(process.env.DNMS_PC_AGENT!=='1')return;
  let lastSend=0,sending=false,reading=false;
+ server.middlewares.use('/__dnms/android/image',async(req,res)=>{
+ const host=req.headers.host??'';
+ if(req.method!=='POST'||req.headers['x-dnms-screen']!=='1'||!/^127\.0\.0\.1:\d+$/.test(host)||req.headers.origin!=='http://'+host){res.statusCode=403;res.end();return;}
+ if(reading||sending){res.statusCode=409;res.end('Android操作中');return;}
+ reading=true;
+ try{
+ let raw='';for await(const chunk of req){raw+=chunk;if(raw.length>4096)throw Error('Request too large');}
+ const d=JSON.parse(raw);if(typeof d.room!=='string'||!d.room.trim()||!Array.isArray(d.bounds)||d.bounds.length!==4||!d.bounds.every((v:unknown)=>Number.isInteger(v)&&Number(v)>=0&&Number(v)<10000))throw Error('Invalid image target');
+ const adb=join(process.env.ANDROID_HOME||process.env.ANDROID_SDK_ROOT||join(process.env.LOCALAPPDATA||'','Android','Sdk'),'platform-tools','adb.exe');
+ const run=(exe:string,args:string[],timeout:number)=>new Promise<string>((resolve,reject)=>execFile(exe,args,{timeout,maxBuffer:24*1024*1024},(e,out)=>e?reject(Error('画像取得処理失敗: '+String(e.code??'timeout'))):resolve(out)));
+ const devices=(await run(adb,['devices'],5000)).split(/\r?\n/).filter(s=>/^emulator-\d+\s+device$/.test(s.trim())).map(s=>s.split(/\s+/)[0]);
+ if(devices.length!==1)throw Error('Exactly one emulator required');
+ const result=await run('python',[join(process.cwd(),'pc-agent','tomo-image.py'),adb,devices[0],Buffer.from(JSON.stringify(d)).toString('base64')],240000);
+ res.setHeader('Content-Type','application/json');res.setHeader('Cache-Control','no-store');res.end(result);
+ }catch(e){res.statusCode=503;res.end(String(e));}finally{reading=false;}
+ });
  server.middlewares.use('/__dnms/android/send',async(req,res)=>{
  const host=req.headers.host??'';
  if(req.method!=='POST'||req.headers['x-dnms-screen']!=='1'||!/^127\.0\.0\.1:\d+$/.test(host)||req.headers.origin!=='http://'+host){res.statusCode=403;res.end();return;}
