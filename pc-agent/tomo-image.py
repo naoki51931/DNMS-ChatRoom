@@ -1,0 +1,60 @@
+import sys, subprocess, time, re, xml.etree.ElementTree as ET, base64, json
+adb, serial, encoded = sys.argv[1:]
+req = json.loads(base64.b64decode(encoded))
+pkg = "com.cdcraft.tomo.app"
+def run(*args):
+    return subprocess.check_output([adb, "-s", serial, *args], timeout=25)
+def nodes():
+    for _ in range(2):
+        try:
+            out = run("shell","uiautomator","dump","/data/local/tmp/dnms-image.xml")
+            if b"dumped to" in out:
+                return list(ET.fromstring(run("shell","cat","/data/local/tmp/dnms-image.xml")).iter("node"))
+        except Exception:
+            pass
+        time.sleep(1)
+    raise RuntimeError("Image UI unavailable")
+def room(ns):
+    return any(n.get("package")==pkg and n.get("class")=="android.widget.ImageView" and n.get("content-desc")==req["room"] for n in ns)
+def bounds(n):
+    return tuple(map(int,re.findall(r"\d+",n.get("bounds",""))))
+def tap(n):
+    x,y,X,Y=bounds(n)
+    run("shell","input","tap",str((x+X)//2),str((y+Y)//2))
+def files():
+    return set(run("shell","find","/sdcard/Download","/sdcard/Pictures","/sdcard/DCIM","-type","f").decode("utf-8","replace").splitlines())
+ns=nodes()
+if not room(ns): raise RuntimeError("Wrong room")
+matches=[n for n in ns if n.get("package")==pkg and n.get("class")=="android.widget.ImageView" and list(bounds(n))==req["bounds"] and n.get("clickable")=="true"]
+if len(matches)!=1: raise RuntimeError("Image target not unique")
+before=files()
+tap(matches[0])
+try:
+    time.sleep(1.5)
+    ns=nodes()
+    if room(ns) or not any(n.get("package")==pkg for n in ns): raise RuntimeError("Image viewer not confirmed")
+    saves=[n for n in ns if n.get("package")==pkg and n.get("clickable")=="true" and (n.get("content-desc") or n.get("text")) in ("保存","画像を保存","ダウンロード","Save","Download")]
+    data=None
+    if len(saves)==1:
+        tap(saves[0])
+        for _ in range(5):
+            time.sleep(1)
+            new=[p for p in files()-before if re.search(r"\.(png|jpe?g|webp)$",p,re.I)]
+            if len(new)==1:
+                import shlex
+                data=run("exec-out","cat",shlex.quote(new[0]))
+                break
+    if not data:
+        ns=nodes()
+        if room(ns) or not any(n.get("package")==pkg for n in ns): raise RuntimeError("Viewer changed")
+        data=run("exec-out","screencap","-p")
+        mode="expanded"
+    else: mode="download"
+    if len(data)>15*1024*1024: raise RuntimeError("Image too large")
+finally:
+    ns=nodes()
+    if not room(ns) and any(n.get("package")==pkg for n in ns):
+        run("shell","input","keyevent","4")
+        time.sleep(1)
+    if not room(nodes()): raise RuntimeError("Return to room failed")
+sys.stdout.write(json.dumps({"mode":mode,"data":base64.b64encode(data).decode()}))
