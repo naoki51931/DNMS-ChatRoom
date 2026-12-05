@@ -153,9 +153,14 @@ if(location.hostname==='127.0.0.1'){
  const shot=await fetch('/__dnms/android/screen',{method:'POST',headers:{'X-DNMS-Screen':'1'},signal:AbortSignal.timeout(20000)});if(!shot.ok||!shot.headers.get('Content-Type')?.startsWith('image/png'))throw Error('画像取得失敗');
  const blob=await shot.blob();if(!blob.size||blob.size>8*1024*1024)throw Error('画像サイズ異常');
  const after=await verify();if(sessionStorage.getItem('dnms.android.vision')!=='1')throw Error('画像送信許可が解除されました');
- const imageBounds=(nodes:Element[])=>{const candidates=nodes.filter(n=>n.getAttribute('package')==='com.cdcraft.tomo.app'&&n.getAttribute('class')==='android.view.View'&&rows.some(row=>row.replace(/\n\[画像を含む可能性あり\]$/,'')===(n.getAttribute('content-desc')??'').trim()));return candidates.flatMap(n=>Array.from(n.querySelectorAll('node[class="android.widget.ImageView"]'))).map(n=>n.getAttribute('bounds')??'').filter(v=>{const p=v.match(/\d+/g)?.map(Number);return p?.length===4&&p[2]-p[0]>=200&&p[3]-p[1]>=200;});};
+ const imageBounds=(nodes:Element[])=>{
+ const own=nodes.map(n=>n.getAttribute('package')==='com.cdcraft.tomo.app'&&n.getAttribute('class')==='android.view.View'&&/^\d{1,2}:\d{2}\n[\s\S]+$/.test(n.getAttribute('content-desc')??'')).lastIndexOf(true);
+ const result=nodes.slice(own+1).filter(n=>n.getAttribute('package')==='com.cdcraft.tomo.app'&&n.getAttribute('class')==='android.widget.ImageView'&&n.getAttribute('clickable')==='true').map(n=>n.getAttribute('bounds')??'').filter(v=>{const p=v.match(/\d+/g)?.map(Number);return p?.length===4&&p[2]-p[0]>=200&&p[3]-p[1]>=200;});
+ return [...new Set(result)];
+ };
  const bounds=imageBounds(before),confirmed=imageBounds(after);
  let payload=blob;
+ status.textContent='投稿画像候補: '+bounds.length+'件';
  if(bounds.length===1&&JSON.stringify(bounds)===JSON.stringify(confirmed)){
  status.textContent='投稿画像を拡大・保存中';
  const original=await fetch('/__dnms/android/image',{method:'POST',headers:{'X-DNMS-Screen':'1','Content-Type':'application/json'},body:JSON.stringify({room,bounds:bounds[0].match(/\d+/g)!.map(Number)}),signal:AbortSignal.timeout(250000)});
@@ -165,6 +170,7 @@ if(location.hostname==='127.0.0.1'){
  const p=bounds[0].match(/\d+/g)!.map(Number);const bitmap=await createImageBitmap(blob);
  try{if(p[0]>=0&&p[1]>=0&&p[2]<=bitmap.width&&p[3]<=bitmap.height){const canvas=document.createElement('canvas');canvas.width=p[2]-p[0];canvas.height=p[3]-p[1];const ctx=canvas.getContext('2d');if(ctx){ctx.drawImage(bitmap,p[0],p[1],canvas.width,canvas.height,0,0,canvas.width,canvas.height);payload=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(v=>v?resolve(v):reject(Error('画像切り出し失敗')),'image/png'));status.textContent='投稿画像を切り出し済み';}}}finally{bitmap.close();}
  }
+ if(/画像|写真|詰将棋|これできる|この問題/.test(rows.join('\n')))throw Error('投稿画像を一意に検出できません（候補 '+bounds.length+'件）。Android UI情報を確認してください');
  const url=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=reject;reader.readAsDataURL(payload);});
  window.dispatchEvent(new CustomEvent('dnms-android-screen',{detail:url}));status.textContent='画像をOpenRouterへ送信・解析中';return url;
  };
