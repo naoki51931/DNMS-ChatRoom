@@ -148,12 +148,19 @@ if(location.hostname==='127.0.0.1'){
  };
  const captureReplyImage=async(room:string,rows:string[])=>{
  if(sessionStorage.getItem('dnms.android.vision')!=='1')return undefined;
- const verify=async()=>{let res:Response|undefined;for(let attempt=0;attempt<3;attempt++){await new Promise(resolve=>setTimeout(resolve,1200));res=await fetch('/__dnms/android/text',{method:'POST',headers:{'X-DNMS-Screen':'1'},signal:AbortSignal.timeout(35000)});if(res.ok)break;const detail=await res.text();if(![409,503].includes(res.status)||attempt===2)throw Error('画像取得前後の会話確認失敗 HTTP '+res.status+': '+detail.slice(0,300));}if(!res?.ok)throw Error('画像取得前後の会話確認失敗');const xml=new DOMParser().parseFromString(await res.text(),'application/xml');const nodes=Array.from(xml.querySelectorAll('node'));if(xml.querySelector('parsererror')||!nodes.some(n=>n.getAttribute('package')==='com.cdcraft.tomo.app'&&n.getAttribute('class')==='android.widget.ImageView'&&n.getAttribute('content-desc')===room)||JSON.stringify(pending(nodes))!==JSON.stringify(rows))throw Error('画像取得中に会話が変化しました');};
- await verify();status.textContent='Android画像PNG取得中';
+ const verify=async()=>{let res:Response|undefined;for(let attempt=0;attempt<3;attempt++){await new Promise(resolve=>setTimeout(resolve,1200));res=await fetch('/__dnms/android/text',{method:'POST',headers:{'X-DNMS-Screen':'1'},signal:AbortSignal.timeout(35000)});if(res.ok)break;const detail=await res.text();if(![409,503].includes(res.status)||attempt===2)throw Error('画像取得前後の会話確認失敗 HTTP '+res.status+': '+detail.slice(0,300));}if(!res?.ok)throw Error('画像取得前後の会話確認失敗');const xml=new DOMParser().parseFromString(await res.text(),'application/xml');const nodes=Array.from(xml.querySelectorAll('node'));if(xml.querySelector('parsererror')||!nodes.some(n=>n.getAttribute('package')==='com.cdcraft.tomo.app'&&n.getAttribute('class')==='android.widget.ImageView'&&n.getAttribute('content-desc')===room)||JSON.stringify(pending(nodes))!==JSON.stringify(rows))throw Error('画像取得中に会話が変化しました');return nodes;};
+ const before=await verify();status.textContent='Android画像PNG取得中';
  const shot=await fetch('/__dnms/android/screen',{method:'POST',headers:{'X-DNMS-Screen':'1'},signal:AbortSignal.timeout(20000)});if(!shot.ok||!shot.headers.get('Content-Type')?.startsWith('image/png'))throw Error('画像取得失敗');
  const blob=await shot.blob();if(!blob.size||blob.size>8*1024*1024)throw Error('画像サイズ異常');
- await verify();if(sessionStorage.getItem('dnms.android.vision')!=='1')throw Error('画像送信許可が解除されました');
- const url=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=reject;reader.readAsDataURL(blob);});
+ const after=await verify();if(sessionStorage.getItem('dnms.android.vision')!=='1')throw Error('画像送信許可が解除されました');
+ const imageBounds=(nodes:Element[])=>{const candidates=nodes.filter(n=>n.getAttribute('package')==='com.cdcraft.tomo.app'&&n.getAttribute('class')==='android.view.View'&&rows.some(row=>row.replace(/\n\[画像を含む可能性あり\]$/,'')===(n.getAttribute('content-desc')??'').trim()));return candidates.flatMap(n=>Array.from(n.querySelectorAll('node[class="android.widget.ImageView"]'))).map(n=>n.getAttribute('bounds')??'').filter(v=>{const p=v.match(/\d+/g)?.map(Number);return p?.length===4&&p[2]-p[0]>=200&&p[3]-p[1]>=200;});};
+ const bounds=imageBounds(before),confirmed=imageBounds(after);
+ let payload=blob;
+ if(bounds.length===1&&JSON.stringify(bounds)===JSON.stringify(confirmed)){
+ const p=bounds[0].match(/\d+/g)!.map(Number);const bitmap=await createImageBitmap(blob);
+ try{if(p[0]>=0&&p[1]>=0&&p[2]<=bitmap.width&&p[3]<=bitmap.height){const canvas=document.createElement('canvas');canvas.width=p[2]-p[0];canvas.height=p[3]-p[1];const ctx=canvas.getContext('2d');if(ctx){ctx.drawImage(bitmap,p[0],p[1],canvas.width,canvas.height,0,0,canvas.width,canvas.height);payload=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(v=>v?resolve(v):reject(Error('画像切り出し失敗')),'image/png'));status.textContent='投稿画像を切り出し済み';}}}finally{bitmap.close();}
+ }
+ const url=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=reject;reader.readAsDataURL(payload);});
  window.dispatchEvent(new CustomEvent('dnms-android-screen',{detail:url}));status.textContent='画像をOpenRouterへ送信・解析中';return url;
  };
  let startup=false;
