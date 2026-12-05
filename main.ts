@@ -217,13 +217,15 @@ if(location.hostname==='127.0.0.1'){
  let startup=false;
  try{const saved=JSON.parse(localStorage.getItem(bootKey)??'null');if(appId==='com.cdcraft.tomo.app'&&saved&&typeof saved.room==='string'&&actors[saved.npc-1]&&loadRouter().enabled&&loadRouter().key){pkg.value='com.cdcraft.tomo.app';target.value=saved.room;titleId.value='desc:'+saved.room;incoming.value='tomo:message-description';inputId.value='class:android.widget.EditText';sendId.value='desc:送信';boot.checked=true;autoSend.checked=true;startup=true;}}catch{}
 
- el<HTMLFormElement>('form').addEventListener('submit',async e=>{
+ const handleAndroidCommand=async(e:Event)=>{
  const field=el<HTMLInputElement>('message');const command=field.value.trim();
- const explicit=command.match(/^(?:@(?:NPC)?\d+\s+)?(LINE|TOMO|android)(?:の(?:画面|Keepメモ|トーク))?に(?:返信|投稿|送信)(?:して|してください)(?:[。！!])?(?:[：:\s]+([\s\S]+))?$/i);
- if(!explicit)return;
- const destination=explicit[1].toLowerCase()==='line'?'jp.naver.line.android':explicit[1].toLowerCase()==='tomo'?'com.cdcraft.tomo.app':activeApp;
+ const explicit=command.match(/^(?:@(?:NPC)?\d+\s*)?(LINE|TOMO|android)(?:の(?:画面|Keepメモ|トーク))?(?:に|へ|で)(?:自動で)?(?:返信|投稿|送信|書き込み)(?:を)?(?:して|してください|しろ|できるようにして)(?:[。！!])?(?:[：:\s]+([\s\S]+))?$/i);
+ const short=command.match(/^(?:@(?:NPC)?\d+\s*)?(?:実際に|自動で)?(?:投稿|送信|返信)(?:して|してください)[。！!]?$/);
+ if(!explicit&&!short)return;
+ const name=explicit?.[1].toLowerCase();
+ const destination=name==='line'?'jp.naver.line.android':name==='tomo'?'com.cdcraft.tomo.app':activeApp;
  if(destination!==appId)return;
- const directText=explicit[2]?.trim();
+ const directText=explicit?.[2]?.trim();
  e.preventDefault();e.stopImmediatePropagation();
  if(androidBusy||busy||routerBusy||!selected){alert('NPCを選択し、処理終了を待ってください');return;}
  if(!directText&&(!loadRouter().enabled||!loadRouter().key)){alert('OpenRouterを設定してください');return;}
@@ -244,7 +246,15 @@ if(location.hostname==='127.0.0.1'){
  if(!sent.ok)throw Error(await sent.text()||'送信未確認');
  lastPosted=Date.now();post(id,0,'[Android送信操作済み] '+answer.slice(0,210));save();render();status.textContent='送信操作済み（配信未確認）';
  }catch(e){status.textContent=String(e);alert(String(e));}finally{busy=false;androidBusy=false;routerBusy=false;}
- },true);
+ };
+ window.addEventListener('submit',e=>{if(e.target===el('form'))void handleAndroidCommand(e);},true);
+ if(appId!=='com.twitter.android'){
+ const manual=document.createElement('textarea');manual.placeholder=appName+' に投稿する文章（240文字以内）';manual.maxLength=240;manual.rows=2;
+ const sendNow=document.createElement('button');sendNow.type='button';sendNow.textContent=appName+' に直接投稿';
+ sendNow.onclick=()=>{if(androidBusy){status.textContent='Android操作中';return;}activeApp=appId;const field=el<HTMLInputElement>('message');field.value=appName+'に投稿して'+(manual.value.trim()?'：'+manual.value.trim():'');void handleAndroidCommand(new Event('submit',{cancelable:true}));};
+ panel.append(manual,sendNow);
+ }
+
  enable.onchange=()=>{if(enable.checked){if(androidBusy){enable.checked=false;status.textContent='Android操作中';return;}activeApp=appId;}if(!enable.checked){boot.checked=false;localStorage.removeItem(bootKey);}generation++;last='';draft.value='';target.disabled=incoming.disabled=titleId.disabled=inputId.disabled=sendId.disabled=enable.checked;if(enable.checked&&(!target.value.trim()||!incoming.value.trim()||!selected||!loadRouter().enabled||!loadRouter().key)){enable.checked=false;target.disabled=incoming.disabled=pkg.disabled=titleId.disabled=inputId.disabled=sendId.disabled=false;status.textContent='会話名・受信ID・NPC・LLMを設定してください';}else status.textContent=enable.checked?'初回画面を基準に監視開始':'停止';};
  if(startup){activeApp=appId;enable.checked=true;target.disabled=incoming.disabled=pkg.disabled=titleId.disabled=inputId.disabled=sendId.disabled=true;status.textContent='起動時の未返信確認待ち';}
  setInterval(async()=>{const saved=boot.checked?JSON.parse(localStorage.getItem(bootKey)??'null'):null;const activeId=saved?.npc??selected;if(activeApp!==appId||!enable.checked||androidBusy||busy||routerBusy||!activeId)return;busy=true;androidBusy=true;const g=generation,id=activeId;try{
