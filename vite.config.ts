@@ -40,13 +40,14 @@ export default defineConfig({plugins:[{name:'dnms-android-screen',configureServe
  execFile(adb,['devices'],{timeout:5000},(err,out)=>{
  const devices=out?.split(/\r?\n/).filter(s=>/^emulator-\d+\s+device$/.test(s.trim())).map(s=>s.split(/\s+/)[0])??[];
  if(err||devices.length!==1){fail(err?'ADB: '+err.message:'接続済みエミュレーターが1台必要: '+devices.length);return;}
- execFile(adb,['-s',devices[0],'shell','uiautomator','dump','/data/local/tmp/dnms-window.xml'],{timeout:22000},(error,stdout,stderr)=>{
- if(error||!stdout.includes('dumped to')){fail('UI dump: '+(error?.killed?'timeout; ':'')+(stderr||stdout||error?.message||'unknown'));return;}
+ const dump=(attempt:number)=>execFile(adb,['-s',devices[0],'shell','uiautomator','dump','/data/local/tmp/dnms-window.xml'],{timeout:22000},(error,stdout,stderr)=>{
+ if(error||!stdout.includes('dumped to')){if(attempt<1&&!error?.killed){setTimeout(()=>dump(attempt+1),1500);return;}fail('UI dump: '+(error?.killed?'timeout; ':'')+(stderr||stdout||error?.message||'unknown'));return;}
  execFile(adb,['-s',devices[0],'shell','cat','/data/local/tmp/dnms-window.xml'],{timeout:5000,maxBuffer:2*1024*1024},(error,xml)=>{
  if(error){fail('UI read: '+error.message);return;}
  reading=false;res.setHeader('Content-Type','application/xml; charset=utf-8');res.setHeader('Cache-Control','no-store');res.end(xml);
  });
  });
+ dump(0);
  });
  });
  server.middlewares.use('/__dnms/android/screen',(req,res)=>{
