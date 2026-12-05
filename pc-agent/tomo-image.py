@@ -1,7 +1,8 @@
 import sys, subprocess, time, re, xml.etree.ElementTree as ET, base64, json
 adb, serial, encoded = sys.argv[1:]
 req = json.loads(base64.b64decode(encoded))
-pkg = "com.cdcraft.tomo.app"
+pkg = req.get("package", "com.cdcraft.tomo.app")
+if pkg not in ("com.cdcraft.tomo.app", "jp.naver.line.android"): raise RuntimeError("Unsupported app")
 def run(*args):
     return subprocess.check_output([adb, "-s", serial, *args], timeout=25)
 def nodes():
@@ -15,6 +16,8 @@ def nodes():
         time.sleep(1)
     raise RuntimeError("Image UI unavailable")
 def room(ns):
+    if pkg == "jp.naver.line.android":
+        return any(n.get("package")==pkg and n.get("resource-id")==pkg+":id/header_title" and n.get("text")==req["room"] for n in ns)
     return any(n.get("package")==pkg and n.get("class")=="android.widget.ImageView" and n.get("content-desc")==req["room"] for n in ns)
 def bounds(n):
     return tuple(map(int,re.findall(r"\d+",n.get("bounds",""))))
@@ -22,18 +25,18 @@ def tap(n):
     x,y,X,Y=bounds(n)
     run("shell","input","tap",str((x+X)//2),str((y+Y)//2))
 def files():
-    return set(run("shell","find","/sdcard/Download","/sdcard/Pictures","/sdcard/DCIM","-type","f").decode("utf-8","replace").splitlines())
+    return set(run("shell","find /sdcard/Download /sdcard/Pictures /sdcard/DCIM -type f 2>/dev/null; true").decode("utf-8","replace").splitlines())
 ns=nodes()
 if not room(ns): raise RuntimeError("Wrong room")
-matches=[n for n in ns if n.get("package")==pkg and n.get("class")=="android.widget.ImageView" and list(bounds(n))==req["bounds"] and n.get("clickable")=="true"]
-if len(matches)!=1: raise RuntimeError("Image target not unique")
+matches=[n for n in ns if n.get("package")==pkg and (n.get("class")=="android.widget.ImageView" or (pkg=="jp.naver.line.android" and re.search(r"photo|image|picture",n.get("resource-id",""),re.I))) and list(bounds(n))==req["bounds"] and n.get("clickable")=="true"]
+if not matches: raise RuntimeError("Image target not unique")
 before=files()
 tap(matches[0])
 try:
     time.sleep(1.5)
     ns=nodes()
     if room(ns) or not any(n.get("package")==pkg for n in ns): raise RuntimeError("Image viewer not confirmed")
-    saves=[n for n in ns if n.get("package")==pkg and n.get("clickable")=="true" and (n.get("content-desc") or n.get("text")) in ("保存","画像を保存","ダウンロード","Save","Download")]
+    saves=[n for n in ns if n.get("package")==pkg and n.get("clickable")=="true" and (n.get("content-desc") or n.get("text")) in ("保存","画像を保存","ダウンロード","Save","Download","保存 ボタン","ダウンロード ボタン")]
     data=None
     if len(saves)==1:
         tap(saves[0])
