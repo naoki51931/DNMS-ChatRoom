@@ -39,7 +39,17 @@ public class ChatInput extends Instrumentation {
    if(!input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,value))throw new IllegalStateException("Input failed");
    Thread.sleep(500);
    if(!text.contentEquals(unique(checked(ui,pkg,titleId,title),inputId).getText()))throw new IllegalStateException("Input verification failed");
-   result.putString("stream","DNMS_INPUT_OK");
+   if("1".equals(args.getString("send"))){
+    String sendId=args.getString("sendId");
+    if(sendId==null||!sendId.startsWith(pkg+":id/")||sendId.equals(inputId))throw new IllegalArgumentException("Invalid send ID");
+    AccessibilityNodeInfo button=unique(checked(ui,pkg,titleId,title),sendId);
+    if(!button.isClickable()||!button.isEnabled()||!button.isVisibleToUser())throw new IllegalStateException("Send unavailable");
+    if(!button.performAction(AccessibilityNodeInfo.ACTION_CLICK))throw new IllegalStateException("Send action failed");
+    Thread.sleep(1000);
+    AccessibilityNodeInfo after=unique(checked(ui,pkg,titleId,title),inputId);
+    if(after.getText()!=null&&after.getText().length()>0)throw new IllegalStateException("Send unconfirmed; do not retry");
+    result.putString("stream","DNMS_SEND_CLICKED_INPUT_CLEARED");
+   }else result.putString("stream","DNMS_INPUT_OK");
    finish(0,result);
   }catch(Exception e){result.putString("stream","DNMS_INPUT_FAILED: "+e.getMessage());finish(1,result);}
  }
