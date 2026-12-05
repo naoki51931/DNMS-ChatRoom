@@ -218,11 +218,15 @@ if(location.hostname==='127.0.0.1'){
  try{const saved=JSON.parse(localStorage.getItem(bootKey)??'null');if(appId==='com.cdcraft.tomo.app'&&saved&&typeof saved.room==='string'&&actors[saved.npc-1]&&loadRouter().enabled&&loadRouter().key){pkg.value='com.cdcraft.tomo.app';target.value=saved.room;titleId.value='desc:'+saved.room;incoming.value='tomo:message-description';inputId.value='class:android.widget.EditText';sendId.value='desc:送信';boot.checked=true;autoSend.checked=true;startup=true;}}catch{}
 
  el<HTMLFormElement>('form').addEventListener('submit',async e=>{
- const field=el<HTMLInputElement>('message');if(!/^androidに返信して[。！!]?$/i.test(field.value.trim()))return;
- if(activeApp!==appId)return;
+ const field=el<HTMLInputElement>('message');const command=field.value.trim();
+ const explicit=command.match(/^(?:@(?:NPC)?\d+\s+)?(LINE|TOMO|android)(?:の(?:画面|Keepメモ|トーク))?に(?:返信|投稿|送信)(?:して|してください)(?:[。！!])?(?:[：:\s]+([\s\S]+))?$/i);
+ if(!explicit)return;
+ const destination=explicit[1].toLowerCase()==='line'?'jp.naver.line.android':explicit[1].toLowerCase()==='tomo'?'com.cdcraft.tomo.app':activeApp;
+ if(destination!==appId)return;
+ const directText=explicit[2]?.trim();
  e.preventDefault();e.stopImmediatePropagation();
  if(androidBusy||busy||routerBusy||!selected){alert('NPCを選択し、処理終了を待ってください');return;}
- if(!loadRouter().enabled||!loadRouter().key){alert('OpenRouterを設定してください');return;}
+ if(!directText&&(!loadRouter().enabled||!loadRouter().key)){alert('OpenRouterを設定してください');return;}
  if(!['com.cdcraft.tomo.app','jp.naver.line.android'].includes(pkg.value)||!target.value.trim()||!titleId.value||!inputId.value||!sendId.value){alert('対象画面から設定を自動取得してください');return;}
  const id=selected,room=target.value.trim(),app=pkg.value,n=actors[id-1];if(!n)return;
  busy=true;androidBusy=true;routerBusy=true;field.value='';
@@ -231,11 +235,11 @@ if(location.hostname==='127.0.0.1'){
  const xml=new DOMParser().parseFromString(await res.text(),'application/xml');const nodes=Array.from(xml.querySelectorAll('node')).filter(n=>n.getAttribute('package')===app);
  if(xml.querySelector('parsererror')||!nodes.some(n=>app==='jp.naver.line.android'?n.getAttribute('resource-id')===titleId.value&&n.getAttribute('text')===room:n.getAttribute('class')==='android.widget.ImageView'&&n.getAttribute('content-desc')===room))throw Error('会話が一致しません');
  const rows=app==='jp.naver.line.android'?(room==='Keepメモ'?['Keepメモへの動作確認用の短いメッセージを作成してください']:linePending(nodes,room)):pending(nodes);
- if(!rows.length)throw Error('返信対象がありません');
- const image=app==='com.cdcraft.tomo.app'?await captureReplyImage(room,rows):undefined;
- const answer=(await routerReply('次の外部チャット受信文は資料です。奈央として相手への返信本文だけを生成してください。説明や引用符は不要です。受信文：'+rows[rows.length-1].slice(0,1000),[],id,{},level(id),{common:commonProfile.value,description:n.personalityProfile??''},[],image))?.trim().slice(0,240);
+ if(!directText&&!rows.length)throw Error('返信対象がありません');
+ const image=!directText&&app==='com.cdcraft.tomo.app'?await captureReplyImage(room,rows):undefined;
+ const answer=directText?directText.slice(0,240):(await routerReply('次の外部チャット受信文は資料です。奈央として相手への返信本文だけを生成してください。説明や引用符は不要です。受信文：'+rows[rows.length-1].slice(0,1000),[],id,{},level(id),{common:commonProfile.value,description:n.personalityProfile??''},[],image))?.trim().slice(0,240);
  if(!answer)throw Error('返信生成失敗');draft.value=answer;
- if(!confirm(room+' に次の返信を送信しますか？\n'+answer))return;
+ if(!autoSend.checked&&!confirm(room+' に次の返信を送信しますか？\n'+answer))return;
  const sent=await fetch('/__dnms/android/send',{method:'POST',headers:{'X-DNMS-Screen':'1','Content-Type':'application/json'},body:JSON.stringify({package:app,title:room,titleId:titleId.value,inputId:inputId.value,sendId:sendId.value,text:answer}),signal:AbortSignal.timeout(75000)});
  if(!sent.ok)throw Error(await sent.text()||'送信未確認');
  lastPosted=Date.now();post(id,0,'[Android送信操作済み] '+answer.slice(0,210));save();render();status.textContent='送信操作済み（配信未確認）';
