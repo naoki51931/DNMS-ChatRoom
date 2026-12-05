@@ -121,7 +121,7 @@ if(location.hostname==='127.0.0.1'){
  const pkg=document.createElement('select');for(const [v,t] of [['jp.naver.line.android','LINE'],['com.twitter.android','X'],['com.cdcraft.tomo.app','TOMO']])pkg.add(new Option(t,v));const titleId=document.createElement('input'),inputId=document.createElement('input'),sendId=document.createElement('input');titleId.placeholder='会話タイトル resource-id';inputId.placeholder='入力欄 resource-id';sendId.placeholder='送信ボタン resource-id';const autoSend=document.createElement('input');autoSend.type='checkbox';const sendLabel=document.createElement('label');sendLabel.append(autoSend,' 自動投稿を許可（指定会話のみ）');autoSend.onchange=()=>{if(autoSend.checked&&!confirm('指定した会話へAIの返信を自動投稿しますか？'))autoSend.checked=false;};let lastPosted=0;
  const detect=document.createElement('button');detect.type='button';detect.textContent='Android画面から設定を自動取得';
  detect.onclick=async()=>{if(enable.checked){status.textContent='監視を停止してから取得してください';return;}detect.disabled=true;autoSend.checked=false;try{
- const res=await fetch('/__dnms/android/text',{method:'POST',headers:{'X-DNMS-Screen':'1'},signal:AbortSignal.timeout(28000)});if(!res.ok)throw Error('画面取得失敗');
+ const res=await fetch('/__dnms/android/text',{method:'POST',headers:{'X-DNMS-Screen':'1'},signal:AbortSignal.timeout(28000)});if(!res.ok)throw Error('画面取得失敗 HTTP '+res.status+': '+(await res.text()).slice(0,500));
  const xml=new DOMParser().parseFromString(await res.text(),'application/xml');if(xml.querySelector('parsererror'))throw Error('XML解析失敗');
  const nodes=Array.from(xml.querySelectorAll('node'));const packages=Array.from(new Set(nodes.map(n=>n.getAttribute('package')).filter(p=>['jp.naver.line.android','com.twitter.android','com.cdcraft.tomo.app'].includes(p??''))));if(packages.length!==1)throw Error('対象アプリの会話画面を開いてください');
  pkg.value=packages[0]!;if(pkg.value==='com.cdcraft.tomo.app'){
@@ -147,7 +147,7 @@ if(location.hostname==='127.0.0.1'){
  const id=selected,room=target.value.trim(),n=actors[id-1];if(!n)return;
  busy=true;routerBusy=true;field.value='';
  try{
- const res=await fetch('/__dnms/android/text',{method:'POST',headers:{'X-DNMS-Screen':'1'},signal:AbortSignal.timeout(28000)});if(!res.ok)throw Error('画面取得失敗');
+ const res=await fetch('/__dnms/android/text',{method:'POST',headers:{'X-DNMS-Screen':'1'},signal:AbortSignal.timeout(28000)});if(!res.ok)throw Error('画面取得失敗 HTTP '+res.status+': '+(await res.text()).slice(0,500));
  const xml=new DOMParser().parseFromString(await res.text(),'application/xml');const nodes=Array.from(xml.querySelectorAll('node')).filter(n=>n.getAttribute('package')==='com.cdcraft.tomo.app');
  if(xml.querySelector('parsererror')||!nodes.some(n=>n.getAttribute('class')==='android.widget.ImageView'&&n.getAttribute('content-desc')===room))throw Error('会話が一致しません');
  const rows=nodes.filter(n=>n.getAttribute('class')==='android.view.View').map(n=>n.getAttribute('content-desc')??'').filter(s=>/^[^\n]+\n[\s\S]+\n\d{1,2}:\d{2}$/.test(s)&&!/^\d{4}年/.test(s)&&!/さんが参加しました|さんが退出しました/.test(s));
@@ -162,7 +162,7 @@ if(location.hostname==='127.0.0.1'){
  },true);
  enable.onchange=()=>{generation++;last='';draft.value='';target.disabled=incoming.disabled=enable.checked;if(enable.checked&&(!target.value.trim()||!incoming.value.trim()||!selected||!loadRouter().enabled||!loadRouter().key)){enable.checked=false;target.disabled=incoming.disabled=false;status.textContent='会話名・受信ID・NPC・LLMを設定してください';}else status.textContent=enable.checked?'初回画面を基準に監視開始':'停止';};
  setInterval(async()=>{if(!enable.checked||busy||routerBusy||!selected)return;busy=true;const g=generation,id=selected;try{
- const res=await fetch('/__dnms/android/text',{method:'POST',headers:{'X-DNMS-Screen':'1'},signal:AbortSignal.timeout(28000)});if(!res.ok)throw Error('画面取得失敗');
+ const res=await fetch('/__dnms/android/text',{method:'POST',headers:{'X-DNMS-Screen':'1'},signal:AbortSignal.timeout(28000)});if(!res.ok)throw Error('画面取得失敗 HTTP '+res.status+': '+(await res.text()).slice(0,500));
  const xml=new DOMParser().parseFromString(await res.text(),'application/xml');const nodes=Array.from(xml.querySelectorAll('node'));if(xml.querySelector('parsererror')||!nodes.some(n=>n.getAttribute('package')===pkg.value&&(n.getAttribute('text')===target.value.trim()||n.getAttribute('content-desc')===target.value.trim())))throw Error('対象会話を確認できません');
  const rows=incoming.value==='tomo:message-description'&&pkg.value==='com.cdcraft.tomo.app'?nodes.filter(n=>n.getAttribute('package')===pkg.value&&n.getAttribute('class')==='android.view.View').map(n=>n.getAttribute('content-desc')??'').filter(s=>/^[^\n]+\n[\s\S]+\n\d{1,2}:\d{2}$/.test(s)&&!/^\d{4}年/.test(s)&&!/さんが参加しました|さんが退出しました/.test(s)):nodes.filter(n=>n.getAttribute('resource-id')===incoming.value.trim()&&['jp.naver.line.android','com.twitter.android','com.cdcraft.tomo.app'].includes(n.getAttribute('package')??'')).map(n=>n.getAttribute('text')??'').filter(Boolean);
  if(!rows.length)throw Error('受信メッセージなし');const snapshot=JSON.stringify(rows);if(!enable.checked||g!==generation)return;if(!last){last=snapshot;status.textContent='監視中（初回画面を記録）';return;}if(snapshot===last)return;last=snapshot;
