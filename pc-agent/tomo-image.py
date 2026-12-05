@@ -49,6 +49,7 @@ try:
         unique = {bounds(n): n for n in found}
         return list(unique.values())
     data=None
+    batch=[]
     saves=save_buttons(ns)
     multi=save_buttons(ns, True) if pkg=="jp.naver.line.android" else []
     if len(saves)==1 or len(multi)==1:
@@ -62,15 +63,23 @@ try:
                     tap(choices[0])
                     multi=choices
             new=sorted(p for p in files()-before if re.search(r"\.(png|jpe?g|webp)$",p,re.I))
-            if len(new)==1:
+            if len(new)==1 and not multi:
                 import shlex
                 data=run("exec-out","cat",shlex.quote(new[0]))
                 break
             if len(new)>1:
-                # Do not guess which downloaded file corresponds to this tile.
-                # Preserve the current tile via viewer capture instead.
+                if pkg=="jp.naver.line.android" and multi:
+                    import shlex
+                    time.sleep(2)
+                    new=sorted(p for p in files()-before if re.search(r"\.(png|jpe?g|webp)$",p,re.I))
+                    expected=int(re.search(r"\d+",multi[0].get("text") or multi[0].get("content-desc") or "0").group())
+                    if len(new)!=expected or expected>6: raise RuntimeError("Bulk image count mismatch")
+                    batch=[run("exec-out","cat",shlex.quote(p)) for p in new]
+                    if any(not v or len(v)>15*1024*1024 for v in batch) or sum(map(len,batch))>16*1024*1024: raise RuntimeError("Bulk image size limit")
+                    data=batch[0]
                 break
     if not data:
+        if pkg=="jp.naver.line.android": raise RuntimeError("LINE original image download not confirmed")
         ns=nodes()
         if room(ns) or not any(n.get("package")==pkg for n in ns): raise RuntimeError("Viewer changed")
         data=run("exec-out","screencap","-p")
@@ -83,4 +92,4 @@ finally:
         run("shell","input","keyevent","4")
         time.sleep(1)
     if not room(nodes()): raise RuntimeError("Return to room failed")
-sys.stdout.write(json.dumps({"mode":mode,"data":base64.b64encode(data).decode()}))
+sys.stdout.write(json.dumps({"mode":mode,"data":base64.b64encode(data).decode(),"images":[base64.b64encode(v).decode() for v in batch]}))
