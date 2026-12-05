@@ -3,6 +3,27 @@ import {execFile} from 'node:child_process';
 import {join} from 'node:path';
 export default defineConfig({plugins:[{name:'dnms-android-screen',configureServer(server){
  if(process.env.DNMS_PC_AGENT!=='1')return;
+ let lastSend=0,sending=false;
+ server.middlewares.use('/__dnms/android/send',async(req,res)=>{
+ const host=req.headers.host??'';
+ if(req.method!=='POST'||req.headers['x-dnms-screen']!=='1'||!/^127\.0\.0\.1:\d+$/.test(host)||req.headers.origin!=='http://'+host){res.statusCode=403;res.end();return;}
+ if(sending||Date.now()-lastSend<60000){res.statusCode=429;res.end();return;}
+ sending=true;
+ try{
+ let raw='';for await(const chunk of req){raw+=chunk;if(raw.length>8192)throw Error('Request too large');}
+ const d=JSON.parse(raw);const pkg=d.package;
+ if(!['jp.naver.line.android','com.twitter.android','com.cdcraft.tomo.app'].includes(pkg)||![d.titleId,d.inputId,d.sendId].every(v=>typeof v==='string'&&v.startsWith(pkg+':id/')&&/^[a-zA-Z0-9_.:/]+$/.test(v))||typeof d.title!=='string'||!d.title.trim()||d.title.length>240||typeof d.text!=='string'||!d.text.trim()||d.text.length>240)throw Error('Invalid target');
+ const sdk=process.env.ANDROID_HOME||process.env.ANDROID_SDK_ROOT||join(process.env.LOCALAPPDATA||'','Android','Sdk');const adb=join(sdk,'platform-tools','adb.exe');
+ const run=(args:string[])=>new Promise<string>((resolve,reject)=>execFile(adb,args,{timeout:25000},(e,out)=>e?reject(e):resolve(out)));
+ const devices=(await run(['devices'])).split(/\r?\n/).filter(s=>/^emulator-\d+\s+device$/.test(s.trim())).map(s=>s.split(/\s+/)[0]);
+ if(devices.length!==1)throw Error('Exactly one emulator required');
+ lastSend=Date.now();
+ const b64=(v:string)=>Buffer.from(v,'utf8').toString('base64');
+ const out=await run(['-s',devices[0],'shell','am','instrument','-w','-e','package',pkg,'-e','titleId',d.titleId,'-e','inputId',d.inputId,'-e','sendId',d.sendId,'-e','title64',b64(d.title),'-e','text64',b64(d.text),'-e','send','1','dnms.helper/.ChatInput']);
+ if(!out.includes('DNMS_SEND_CLICKED_INPUT_CLEARED'))throw Error('Send unconfirmed; inspect Android manually');
+ res.end('DNMS_SEND_CLICKED_INPUT_CLEARED');
+ }catch(e){res.statusCode=503;res.end(String(e));}finally{sending=false;}
+ });
  server.middlewares.use('/__dnms/android/text',(req,res)=>{
  const host=req.headers.host??'';
  if(req.method!=='POST'||req.headers['x-dnms-screen']!=='1'||!/^127\.0\.0\.1:\d+$/.test(host)||req.headers.origin!=='http://'+host){res.statusCode=403;res.end();return;}
