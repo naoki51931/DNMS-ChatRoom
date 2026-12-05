@@ -14,7 +14,12 @@ export default defineConfig({plugins:[{name:'dnms-android-screen',configureServe
  const d=JSON.parse(raw);const pkg=d.package;
  if(!['jp.naver.line.android','com.twitter.android','com.cdcraft.tomo.app'].includes(pkg)||!(pkg==='com.cdcraft.tomo.app'?d.titleId==='desc:'+d.title&&d.inputId==='class:android.widget.EditText'&&d.sendId==='desc:送信':[d.titleId,d.inputId,d.sendId].every(v=>typeof v==='string'&&v.startsWith(pkg+':id/')&&/^[a-zA-Z0-9_.:/]+$/.test(v)))||typeof d.title!=='string'||!d.title.trim()||d.title.length>240||typeof d.text!=='string'||!d.text.trim()||d.text.length>240)throw Error('Invalid target');
  const sdk=process.env.ANDROID_HOME||process.env.ANDROID_SDK_ROOT||join(process.env.LOCALAPPDATA||'','Android','Sdk');const adb=join(sdk,'platform-tools','adb.exe');
- const run=(args:string[])=>new Promise<string>((resolve,reject)=>execFile(adb,args,{timeout:25000},(e,out)=>e?reject(e):resolve(out)));
+ const run=(args:string[])=>new Promise<string>((resolve,reject)=>execFile(adb,args,{timeout:args.includes('instrument')?65000:5000},(e,out,stderr)=>{
+ if(!e){resolve(out);return;}
+ const diagnostic=out.match(/DNMS_INPUT_FAILED:[^\r\n]*/)?.[0];
+ if(diagnostic){reject(Error(diagnostic));return;}
+ reject(Error('ADB '+(args.includes('instrument')?'送信処理（再送前に画面確認）':'接続確認')+' / '+(e.killed?'タイムアウト': '終了コード '+String(e.code??'unknown'))+' / '+String(stderr||'').replace(/[A-Za-z0-9+/=]{24,}/g,'[redacted]').slice(0,300)));
+ }));
  const devices=(await run(['devices'])).split(/\r?\n/).filter(s=>/^emulator-\d+\s+device$/.test(s.trim())).map(s=>s.split(/\s+/)[0]);
  if(devices.length!==1)throw Error('Exactly one emulator required');
  lastSend=Date.now();
