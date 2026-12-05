@@ -3,6 +3,7 @@ import {fileURLToPath} from 'node:url';
 import {resolve} from 'node:path';
 const cwd=fileURLToPath(new URL('../',import.meta.url));
 if(process.platform!=='win32'){console.error('Windows PC required');process.exit(1);}
+process.env.DNMS_PC_AGENT='1';
 const children=[];
 let stopping=false;
 function stop(code=0){if(stopping)return;stopping=true;for(const child of children){if(child.pid&&!child.killed)child.kill();}process.exitCode=code;}
