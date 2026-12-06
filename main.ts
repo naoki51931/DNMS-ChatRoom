@@ -317,3 +317,7 @@ if(location.hostname==='127.0.0.1'){
  }catch(e){status.textContent=String(e);enable.checked=false;enable.onchange?.(new Event('change'));status.textContent=String(e)+'（監視停止）';}finally{busy=false;androidBusy=false;}},30000);
  }
 }
+
+// Explicit deep link to a saved or newly created NPC group.
+const groupLink=new URLSearchParams(location.search);
+if(groupLink.has('group')){const members=Array.from(new Set((groupLink.get('group')??'').split(',').filter(x=>/^\d{1,3}$/.test(x)).map(Number))).filter(id=>id>=1&&id<=actors.length).sort((a,b)=>a-b);if(members.length>=2){let g=privateGroups.find(g=>g.members.length===members.length&&members.every(id=>g.members.includes(id)));if(!g){g={id:Date.now().toString(36),members,rival:false,messages:[]};privateGroups.push(g);}if(groupLink.has('rival'))g.rival=groupLink.get('rival')==='1';saveGroups();openPrivateGroup(g);if(groupLink.has('chatOnly'))setChatOnly(groupLink.get('chatOnly')==='1');}}
