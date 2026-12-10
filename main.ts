@@ -127,7 +127,7 @@ const hideModeSwitch=document.createElement('input');hideModeSwitch.type='checkb
 focusToggle.classList.add('chat-mode-switch');for(const label of [romanceLabel,mildLabel,rivalLabel,groupAutoLabel])label.classList.add('chat-mode-switch');
 focusStyle.textContent+='body.chat-only.hide-mode-switch .chat-mode-switch{display:none!important}';
 function setHideModeSwitch(on:boolean){hideModeSwitch.checked=on;document.body.classList.toggle('hide-mode-switch',on);try{localStorage.setItem('dnms.chat.hideModeSwitch',String(on));}catch{}}
-hideModeSwitch.onchange=()=>setHideModeSwitch(hideModeSwitch.checked);
+hideModeSwitch.onchange=()=>setHideModeSwitch(hideModeSwitch.checked);const cleanChatLink=document.createElement('a');cleanChatLink.textContent='チャットだけ表示・モード切替非表示で開く';cleanChatLink.style.cssText='display:block;margin:8px 0;color:inherit;text-decoration:underline';const cleanChatUrl=new URL(location.href);cleanChatUrl.searchParams.set('chatOnly','1');cleanChatUrl.searchParams.set('hideModeSwitch','1');cleanChatLink.href=cleanChatUrl.href;hideModeLabel.after(cleanChatLink);
 focusToggle.onclick=()=>setChatOnly(!document.body.classList.contains('chat-only'));setChatOnly(localStorage.getItem('dnms.chat.only')==='true');
 setHideModeSwitch(hideModeSwitch.checked);
 const focusParams=new URLSearchParams(location.search);if(focusParams.has('hideModeSwitch'))setHideModeSwitch(focusParams.get('hideModeSwitch')==='1');if(focusParams.has('chatOnly'))setChatOnly(focusParams.get('chatOnly')==='1');
