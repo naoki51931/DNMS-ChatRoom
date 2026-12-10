@@ -123,7 +123,15 @@ if(location.hostname==='127.0.0.1'){
 const focusToggle=document.createElement('button');focusToggle.type='button';document.querySelector('header')!.append(' ',focusToggle);
 const focusStyle=document.createElement('style');focusStyle.textContent='body.chat-only main{grid-template-columns:minmax(0,1fr)}body.chat-only main>aside{display:none!important}body.chat-only main>section> :not(#title):not(#feed):not(#form):not(#mention-menu):not(.chat-attachment){display:none!important}body.chat-only header>small{display:none}';document.head.append(focusStyle);imagePanel.classList.add('chat-attachment');
 function setChatOnly(on:boolean){document.body.classList.toggle('chat-only',on);focusToggle.textContent=on?'設定を表示':'チャットだけ表示';focusToggle.setAttribute('aria-pressed',String(on));try{localStorage.setItem('dnms.chat.only',String(on));}catch{}}
+const hideModeSwitch=document.createElement('input');hideModeSwitch.type='checkbox';hideModeSwitch.checked=localStorage.getItem('dnms.chat.hideModeSwitch')==='true';const hideModeLabel=document.createElement('label');hideModeLabel.append(hideModeSwitch,document.createTextNode(' チャットだけ表示時にモード切替を隠す'));hideModeLabel.title='再表示するには Alt+Shift+C または URL に hideModeSwitch=0 を指定';document.querySelector('main>aside')!.append(hideModeLabel);
+focusToggle.classList.add('chat-mode-switch');for(const label of [romanceLabel,mildLabel,rivalLabel,groupAutoLabel])label.classList.add('chat-mode-switch');
+focusStyle.textContent+='body.chat-only.hide-mode-switch .chat-mode-switch{display:none!important}';
+function setHideModeSwitch(on:boolean){hideModeSwitch.checked=on;document.body.classList.toggle('hide-mode-switch',on);try{localStorage.setItem('dnms.chat.hideModeSwitch',String(on));}catch{}}
+hideModeSwitch.onchange=()=>setHideModeSwitch(hideModeSwitch.checked);
 focusToggle.onclick=()=>setChatOnly(!document.body.classList.contains('chat-only'));setChatOnly(localStorage.getItem('dnms.chat.only')==='true');
+setHideModeSwitch(hideModeSwitch.checked);
+const focusParams=new URLSearchParams(location.search);if(focusParams.has('hideModeSwitch'))setHideModeSwitch(focusParams.get('hideModeSwitch')==='1');if(focusParams.has('chatOnly'))setChatOnly(focusParams.get('chatOnly')==='1');
+window.addEventListener('keydown',e=>{if(e.altKey&&e.shiftKey&&e.code==='KeyC'){e.preventDefault();setHideModeSwitch(false);setChatOnly(false);}});
 
 if(location.hostname==='127.0.0.1'){
  const appNames=[['com.cdcraft.tomo.app','TOMO'],['jp.naver.line.android','LINE'],['com.twitter.android','X']] as const;
