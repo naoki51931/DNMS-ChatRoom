@@ -303,17 +303,18 @@ if(location.hostname==='127.0.0.1'){
 
  const handleAndroidCommand=async(e:Event)=>{
  const field=el<HTMLInputElement>('message');const command=field.value.trim();
- const explicit=command.match(/^(?:@(?:NPC)?\d+\s*)?(LINE|TOMO|android)(?:の(?:画面|Keepメモ|トーク))?(?:に|へ|で)(?:自動で)?(?:返信|投稿|送信|書き込み)(?:を)?(?:して|してください|しろ|できるようにして)(?:[。！!])?(?:[：:\s]+([\s\S]+))?$/i);
+ const explicit=command.match(/^(?:@(?:NPC)?\d+\s*)?(LINE|TOMO|とも|トモ|android)(?:の(?:画面|Keepメモ|トーク))?(?:に|へ|で)(?:自動で)?(?:返信|投稿|送信|書き込み)(?:を)?(?:して|してください|しろ|できるようにして)(?:[。！!])?(?:[：:\s]+([\s\S]+))?$/i);
  const short=command.match(/^(?:@(?:NPC)?\d+\s*)?(?:実際に|自動で)?(?:投稿|送信|返信)(?:して|してください)[。！!]?$/);
- if(!explicit&&!short)return;
- const name=explicit?.[1].toLowerCase();
- const destination=name==='line'?'jp.naver.line.android':name==='tomo'?'com.cdcraft.tomo.app':activeApp;
+ const natural=command.match(/^(?:@(?:NPC)?\d+\s*)?(TOMO|とも|トモ)(?:で|に|へ)(?:短く|一言|簡単に)?[\s　]*(.+?)(?:って|と)(?:言って|送って|投稿して|書いて)(?:ください)?[。！!]*$/i);
+ if(!explicit&&!short&&!natural)return;
+ const name=(explicit?.[1]??natural?.[1])?.toLowerCase();
+ const destination=name==='line'?'jp.naver.line.android':['tomo','とも','トモ'].includes(name??'')?'com.cdcraft.tomo.app':activeApp;
  if(destination!==appId)return;
- const directText=explicit?.[2]?.trim();
+ const directText=(explicit?.[2]??natural?.[2])?.trim();
  e.preventDefault();e.stopImmediatePropagation();
  if(androidBusy||busy||routerBusy||!selected){alert('NPCを選択し、処理終了を待ってください');return;}
  if(!directText&&(!loadRouter().enabled||!loadRouter().key)){alert('OpenRouterを設定してください');return;}
- if(!['com.cdcraft.tomo.app','jp.naver.line.android'].includes(pkg.value)||!target.value.trim()||!titleId.value||!inputId.value||!sendId.value){alert('対象画面から設定を自動取得してください');return;}
+ if(pkg.value!==destination||!['com.cdcraft.tomo.app','jp.naver.line.android'].includes(pkg.value)||!target.value.trim()||!titleId.value||!inputId.value||!sendId.value){alert('対象画面から設定を自動取得してください');return;}
  const id=selected,room=target.value.trim(),app=pkg.value,n=actors[id-1];if(!n)return;
  busy=true;androidBusy=true;routerBusy=true;field.value='';status.textContent='手動操作：エミュレーター画面取得中';
  try{
