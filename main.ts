@@ -306,10 +306,10 @@ if(location.hostname==='127.0.0.1'){
  const tomoImageToggle=document.createElement('input');tomoImageToggle.type='checkbox';tomoImageToggle.checked=false;
  const historyButton=document.createElement('button');historyButton.type='button';historyButton.textContent='過去ログを自動取得（最大20画面）';if(appId==='com.cdcraft.tomo.app')status.before(historyButton);
  historyButton.onclick=async()=>{if(androidBusy||routerBusy||!target.value.trim()||sessionStorage.getItem('dnms.android.text')!=='1')return;const room=target.value.trim();if(!confirm('指定会話の過去ログを取得し、このブラウザに保存しますか？'))return;androidBusy=true;let moved=0;let bounds:number[]=[];const read=async()=>{let res:Response|undefined;let failure='';for(let attempt=0;attempt<5;attempt++){if(sessionStorage.getItem('dnms.android.text')!=='1'||target.value.trim()!==room)throw Error('取得許可終了・操作対象変更');try{res=await fetch('/__dnms/android/text',{method:'POST',headers:{'X-DNMS-Screen':'1'},signal:AbortSignal.timeout(65000)});}catch(e){res=undefined;failure=String(e);}if(res?.ok)break;if(res){failure='HTTP '+res.status+' '+(await res.text()).slice(0,300);if(![408,409,429,500,502,503,504].includes(res.status))throw Error('画面取得失敗: '+failure);}if(attempt<4){status.textContent='画面取得再試行 '+(attempt+1)+'/4: '+failure;await new Promise(r=>setTimeout(r,1500*(attempt+1)));}}if(!res?.ok)throw Error('画面取得失敗（5回試行）: '+failure);const nodes=Array.from(new DOMParser().parseFromString(await res.text(),'application/xml').querySelectorAll('node'));if(!nodes.some(n=>n.getAttribute('package')===appId&&n.getAttribute('class')==='android.widget.ImageView'&&n.getAttribute('content-desc')===room))throw Error('会話が変化しました');return nodes;};const swipe=async(direction:string)=>{const res=await fetch('/__dnms/android/history-swipe',{method:'POST',headers:{'X-DNMS-Screen':'1','Content-Type':'application/json'},body:JSON.stringify({bounds,direction}),signal:AbortSignal.timeout(15000)});if(!res.ok)throw Error('スクロール失敗');await new Promise(r=>setTimeout(r,1500));};try{let nodes=await read();conversationContext(nodes,appId);const scroll=nodes.filter(n=>n.getAttribute('package')===appId&&n.getAttribute('class')==='android.widget.ScrollView').map(n=>(n.getAttribute('bounds')||'').match(/\d+/g)?.map(Number)||[]).filter(b=>b.length===4).sort((a,b)=>(b[2]-b[0])*(b[3]-b[1])-(a[2]-a[0])*(a[3]-a[1]))[0];if(!scroll)throw Error('会話スクロール領域未検出');bounds=scroll;for(let i=0;i<20;i++){if(sessionStorage.getItem('dnms.android.text')!=='1'||target.value.trim()!==room)break;const before=tomoRows(nodes).join('\n');await swipe('older');moved++;nodes=await read();const older=tomoRows(nodes);if(older.join('\n')===before)break;const merged=[...new Set([...older,...(tomoHistory.get(room)||[])])].slice(-150);tomoHistory.set(room,merged);localStorage.setItem('dnms.tomo.history:'+room,JSON.stringify(merged));status.textContent='過去ログ取得 '+(i+1)+'/20';}status.textContent='最新メッセージ位置へ復帰中';let stable=0;let previous='';for(let i=0;i<60;i++){if(sessionStorage.getItem('dnms.android.text')!=='1'||target.value.trim()!==room)throw Error('取得許可終了');const current=await read();const fingerprint=JSON.stringify(tomoRows(current));if(fingerprint==='[]')throw Error('会話行未検出・最新位置を確認できません');stable=fingerprint===previous?stable+1:0;previous=fingerprint;if(stable>=2){conversationContext(current,appId);last='';startup=true;status.textContent='過去ログ保存済み・最新位置復帰確認';break;}await swipe('newer');if(i===59)throw Error('最新位置への復帰を確認できません');}}catch(e){if(enable.checked){enable.checked=false;enable.dispatchEvent(new Event('change'));}status.textContent=String(e)+'（監視停止・最新位置を手動確認してください）';}finally{androidBusy=false;}};
- const captureReplyImage=async(room:string,rows:string[])=>{
+ const captureReplyImage=async(room:string,rows:string[],explicit=false)=>{
  // With explicit vision permission, capture the TOMO conversation even when accessibility omits sticker metadata.
  if(sessionStorage.getItem('dnms.android.vision')!=='1'){if(appId==='jp.naver.line.android'&&/画像|写真|これ|この問題/.test(rows.join('\n')))throw Error('画像送信許可をONにしてください');return undefined;}
- const verify=async()=>{let res:Response|undefined;for(let attempt=0;attempt<3;attempt++){await new Promise(resolve=>setTimeout(resolve,1200));res=await fetch('/__dnms/android/text',{method:'POST',headers:{'X-DNMS-Screen':'1'},signal:AbortSignal.timeout(65000)});if(res.ok)break;const detail=await res.text();if(![409,503].includes(res.status)||attempt===2)throw Error('画像取得前後の会話確認失敗 HTTP '+res.status+': '+detail.slice(0,300));}if(!res?.ok)throw Error('画像取得前後の会話確認失敗');const xml=new DOMParser().parseFromString(await res.text(),'application/xml');const nodes=Array.from(xml.querySelectorAll('node'));if(xml.querySelector('parsererror')||!nodes.some(n=>n.getAttribute('package')===appId&&(appId==='jp.naver.line.android'?n.getAttribute('resource-id')===appId+':id/header_title'&&n.getAttribute('text')===room:n.getAttribute('class')==='android.widget.ImageView'&&n.getAttribute('content-desc')===room))||JSON.stringify(appId==='jp.naver.line.android'?linePending(nodes,room):pending(nodes))!==JSON.stringify(rows))throw Error('画像取得中に会話が変化しました');return nodes;};
+ const verify=async()=>{let res:Response|undefined;for(let attempt=0;attempt<3;attempt++){await new Promise(resolve=>setTimeout(resolve,1200));res=await fetch('/__dnms/android/text',{method:'POST',headers:{'X-DNMS-Screen':'1'},signal:AbortSignal.timeout(65000)});if(res.ok)break;const detail=await res.text();if(![409,503].includes(res.status)||attempt===2)throw Error('画像取得前後の会話確認失敗 HTTP '+res.status+': '+detail.slice(0,300));}if(!res?.ok)throw Error('画像取得前後の会話確認失敗');const xml=new DOMParser().parseFromString(await res.text(),'application/xml');const nodes=Array.from(xml.querySelectorAll('node'));if(xml.querySelector('parsererror')||!nodes.some(n=>n.getAttribute('package')===appId&&(appId==='jp.naver.line.android'?n.getAttribute('resource-id')===appId+':id/header_title'&&n.getAttribute('text')===room:n.getAttribute('class')==='android.widget.ImageView'&&n.getAttribute('content-desc')===room))||(!explicit&&JSON.stringify(appId==='jp.naver.line.android'?linePending(nodes,room):pending(nodes))!==JSON.stringify(rows)))throw Error('画像取得中に会話が変化しました');return nodes;};
  const before=await verify();status.textContent='Android画像PNG取得中';
  const shot=await fetch('/__dnms/android/screen',{method:'POST',headers:{'X-DNMS-Screen':'1'},signal:AbortSignal.timeout(20000)});if(!shot.ok||!shot.headers.get('Content-Type')?.startsWith('image/png'))throw Error('画像取得失敗');
  const blob=await shot.blob();if(!blob.size||blob.size>8*1024*1024)throw Error('画像サイズ異常');
@@ -338,6 +338,21 @@ if(location.hostname==='127.0.0.1'){
  if(sessionStorage.getItem('dnms.android.vision')!=='1')throw Error('画像送信許可が解除されました');
  window.dispatchEvent(new CustomEvent('dnms-android-screen',{detail:url}));status.textContent='TOMOスクリーンショット取得済み・スタンプと会話を画像解析中';return [url];
  }
+ const lineScreens:string[]=[];
+ if(appId==='jp.naver.line.android'){
+ const toUrl=(b:Blob)=>new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=reject;reader.readAsDataURL(b);});
+ lineScreens.push(await toUrl(blob));
+ const list=after.find(n=>n.getAttribute('resource-id')===appId+':id/chathistory_message_list');
+ const bounds=(list?.getAttribute('bounds')||'').match(/\d+/g)?.map(Number);
+ if(bounds?.length===4){
+ const read=async()=>{if(sessionStorage.getItem('dnms.android.vision')!=='1'||target.value.trim()!==room)throw Error('LINE画像取得許可終了');const res=await fetch('/__dnms/android/text',{method:'POST',headers:{'X-DNMS-Screen':'1'},signal:AbortSignal.timeout(65000)});if(!res.ok)throw Error('LINE画面取得失敗');const ns=Array.from(new DOMParser().parseFromString(await res.text(),'application/xml').querySelectorAll('node'));if(!ns.some(n=>n.getAttribute('resource-id')===appId+':id/header_title'&&n.getAttribute('text')===room))throw Error('LINE会話変更');return ns;};
+ const swipe=async(direction:string)=>{await read();const res=await fetch('/__dnms/android/history-swipe',{method:'POST',headers:{'X-DNMS-Screen':'1','Content-Type':'application/json'},body:JSON.stringify({bounds,direction}),signal:AbortSignal.timeout(15000)});if(!res.ok)throw Error('LINEスクロール失敗');await new Promise(r=>setTimeout(r,900));};
+ const initial=conversationContext(after,appId);let moved=0;let previous=initial;
+ try{for(let i=0;i<5;i++){await swipe('older');moved++;const ns=await read();const fingerprint=conversationContext(ns,appId);if(fingerprint===previous)break;previous=fingerprint;const shot=await fetch('/__dnms/android/screen',{method:'POST',headers:{'X-DNMS-Screen':'1'},signal:AbortSignal.timeout(20000)});if(!shot.ok||!shot.headers.get('Content-Type')?.startsWith('image/png'))throw Error('LINEスクショ取得失敗');const b=await shot.blob();if(b.size>8*1024*1024)throw Error('LINEスクショ過大');lineScreens.push(await toUrl(b));status.textContent='LINE過去画面取得 '+(i+1)+'/5';}}
+ finally{for(let i=0;i<moved;i++){if(conversationContext(await read(),appId)===initial)break;await swipe('newer');}if(conversationContext(await read(),appId)!==initial)throw Error('LINE元の画面に復帰できません。手動確認してください');}
+ }
+ for(const url of lineScreens)window.dispatchEvent(new CustomEvent('dnms-android-screen',{detail:url}));
+ }
  const bounds=imageBounds(before),confirmed=imageBounds(after);
  if(appId==='jp.naver.line.android'&&!bounds.length){
  const list=after.find(n=>n.getAttribute('resource-id')===appId+':id/chathistory_message_list');
@@ -347,7 +362,7 @@ if(location.hostname==='127.0.0.1'){
  const bitmap=await createImageBitmap(blob);
  try{const [x,y,X,Y]=p;const w=Math.min(X,bitmap.width)-x,h=Math.min(Y,bitmap.height)-y;if(w<=0||h<=0)throw Error('LINE画像領域異常');
  const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;canvas.getContext('2d')!.drawImage(bitmap,x,y,w,h,0,0,w,h);
- const url=canvas.toDataURL('image/png');window.dispatchEvent(new CustomEvent('dnms-android-screen',{detail:url}));status.textContent='LINEトーク画像を画面から取得・解析中（原画像未取得）';return [url];
+ const url=canvas.toDataURL('image/png');window.dispatchEvent(new CustomEvent('dnms-android-screen',{detail:url}));status.textContent='LINEトーク画像を画面から取得・解析中（原画像未取得）';return lineScreens.length?lineScreens:[url];
  }finally{bitmap.close();}
  }
 
@@ -373,7 +388,7 @@ if(location.hostname==='127.0.0.1'){
 
  }
  if(sessionStorage.getItem('dnms.android.vision')!=='1')throw Error('画像送信許可が解除されました');
- status.textContent=images.length+'枚の画像をまとめて解析中';return images;
+ status.textContent=images.length+'枚の画像をまとめて解析中';return [...lineScreens,...images];
  }
  if(/画像|写真|詰将棋|これできる|この問題/.test(rows.join('\n')))throw Error('投稿画像を検出できません');
  if(appId==='jp.naver.line.android')return undefined;
@@ -429,7 +444,7 @@ if(location.hostname==='127.0.0.1'){
  }else options=replyOptions(nodes,command);
  const rows='replyTarget' in options&&options.replyTarget?[options.replyTarget]:app==='jp.naver.line.android'?(linePending(nodes,room)):pending(nodes);
  if(!directText&&!parsed?.instruction&&!rows.length)throw Error('返信対象がありません');status.textContent='返信対象確認済み・画像取得確認中';
- const image=!('replyTarget' in options)&&!directText&&!parsed?.instruction&&['com.cdcraft.tomo.app','jp.naver.line.android'].includes(app)?await captureReplyImage(room,rows):undefined;
+ const image=(!options.replyTarget||app==='jp.naver.line.android')&&!directText&&!parsed?.instruction&&['com.cdcraft.tomo.app','jp.naver.line.android'].includes(app)?await captureReplyImage(room,rows,!!options.replyTarget):undefined;
  status.textContent='会話全体から返信候補を生成中';
  let answer:string|undefined;
  if(directText)answer=externalFit(app,directText);
