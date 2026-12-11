@@ -78,6 +78,14 @@ export default defineConfig({plugins:[{name:'dnms-android-screen',configureServe
  res.end('DNMS_SEND_CLICKED_INPUT_CLEARED');
  }catch(e){res.statusCode=503;res.end(String(e));}finally{sending=false;}
  });
+ server.middlewares.use('/__dnms/android/history-swipe',async(req,res)=>{
+ const host=req.headers.host??'';if(req.method!=='POST'||req.headers['x-dnms-screen']!=='1'||!/^127\.0\.0\.1:\d+$/.test(host)||req.headers.origin!=='http://'+host){res.statusCode=403;res.end();return;}
+ if(reading||sending){res.statusCode=409;res.end();return;}reading=true;
+ try{let raw='';for await(const chunk of req){raw+=chunk;if(raw.length>2048)throw Error('Invalid request');}const d=JSON.parse(raw);if(!Array.isArray(d.bounds)||d.bounds.length!==4||!d.bounds.every((v:unknown)=>Number.isInteger(v)&&Number(v)>=0&&Number(v)<10000)||!['older','newer'].includes(d.direction))throw Error('Invalid swipe');
+ const adb=join(process.env.ANDROID_HOME||process.env.ANDROID_SDK_ROOT||join(process.env.LOCALAPPDATA||'','Android','Sdk'),'platform-tools','adb.exe');const run=(args:string[])=>new Promise<string>((resolve,reject)=>execFile(adb,args,{timeout:10000},(e,out)=>e?reject(e):resolve(out)));
+ const devices=(await run(['devices'])).split(/\r?\n/).filter(v=>/^emulator-\d+\s+device$/.test(v.trim()));if(devices.length!==1)throw Error('Exactly one emulator required');const id=devices[0].trim().split(/\s+/)[0];const [l,t,r,b]=d.bounds;const x=Math.round((l+r)/2),a=Math.round(t+(b-t)*.25),z=Math.round(t+(b-t)*.75);if(r-l<100||b-t<200)throw Error('Invalid scroll area');await run(['-s',id,'shell','input','swipe',String(x),String(d.direction==='older'?a:z),String(x),String(d.direction==='older'?z:a),'450']);res.end('OK');
+ }catch(e){res.statusCode=503;res.end(String(e));}finally{reading=false;}
+ });
  server.middlewares.use('/__dnms/android/text',(req,res)=>{
  const host=req.headers.host??'';
  if(req.method!=='POST'||req.headers['x-dnms-screen']!=='1'||!/^127\.0\.0\.1:\d+$/.test(host)||req.headers.origin!=='http://'+host){res.statusCode=403;res.end();return;}
