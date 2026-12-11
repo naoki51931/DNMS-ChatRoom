@@ -3,6 +3,17 @@ import {execFile} from 'node:child_process';
 import {join} from 'node:path';
 export default defineConfig({plugins:[{name:'dnms-android-screen',configureServer(server){
  if(process.env.DNMS_PC_AGENT!=='1')return;
+
+ server.middlewares.use('/__dnms/browser/read',async(req,res)=>{
+ const host=req.headers.host??'';
+ if(req.method!=='POST'||req.headers['x-dnms-screen']!=='1'||!/^127\\.0\\.0\\.1:\\d+$/.test(host)||req.headers.origin!=='http://'+host){res.statusCode=403;res.end();return;}
+ try{
+ let raw='';for await(const chunk of req){raw+=chunk;if(raw.length>4096)throw Error('URL too long');}
+ const u=new URL(JSON.parse(raw).url);if(!['http:','https:'].includes(u.protocol)||u.username||u.password)throw Error('HTTP/HTTPS URL required');
+ const result=await new Promise<string>((resolve,reject)=>execFile(process.execPath,[join(process.cwd(),'pc-agent','browser-read.mjs'),u.href],{timeout:65000,maxBuffer:12*1024*1024},(e,out,err)=>e?reject(Error(err.slice(0,500)||e.message)):resolve(out)));
+ res.setHeader('Content-Type','application/json');res.setHeader('Cache-Control','no-store');res.end(result);
+ }catch(e){res.statusCode=503;res.end(String(e));}
+ });
  let lastSend=0,sending=false,reading=false;
  server.middlewares.use('/__dnms/android/image',async(req,res)=>{
  const host=req.headers.host??'';
