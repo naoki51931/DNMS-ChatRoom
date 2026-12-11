@@ -1,0 +1,12 @@
+name = "dnms-voucher"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+[vars]
+ISSUER_IP = "171.3.17.54"
+ALLOWED_ORIGIN = "https://naoki51931.github.io"
+[[durable_objects.bindings]]
+name = "VOUCHERS"
+class_name = "VoucherStore"
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["VoucherStore"]
