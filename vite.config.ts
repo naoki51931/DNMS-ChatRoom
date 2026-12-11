@@ -71,6 +71,7 @@ export default defineConfig({plugins:[{name:'dnms-android-screen',configureServe
  }));
  const devices=(await run(['devices'])).split(/\r?\n/).filter(s=>/^emulator-\d+\s+device$/.test(s.trim())).map(s=>s.split(/\s+/)[0]);
  if(devices.length!==1)throw Error('Exactly one emulator required');
+ if(d.replyMode){if(pkg!=='com.cdcraft.tomo.app'||!['quote','mention'].includes(d.replyMode)||typeof d.replyTarget!=='string'||!d.replyTarget.trim()||d.replyTarget.length>4000)throw Error('Invalid reply target');await new Promise<void>((resolve,reject)=>execFile('python',[join(process.cwd(),'pc-agent','tomo-reply.py'),adb,devices[0],Buffer.from(JSON.stringify(d)).toString('base64')],{timeout:60000},(e,out,stderr)=>e||!out.includes('DNMS_REPLY_PREPARED')?reject(Error('返信準備失敗: '+String(stderr||e?.message||out).slice(-500))):resolve()));}
  lastSend=Date.now();
  const b64=(v:string)=>Buffer.from(v,'utf8').toString('base64');
  const out=await run(['-s',devices[0],'shell','am','instrument','-w','-e','package',pkg,'-e','titleId',pkg==='com.cdcraft.tomo.app'?'desc64:'+b64(d.title):d.titleId,'-e','inputId',d.inputId,'-e','sendId',pkg==='com.cdcraft.tomo.app'?'desc64:'+b64('送信'):d.sendId,'-e','title64',b64(d.title),'-e','text64',b64(pkg==='jp.naver.line.android'?'【奈央】'+d.text.replace(/^\s*(?:(?:【奈央】|（奈央）|\(奈央\))\s*)+/,'').slice(0,236):d.text),'-e','send','1','dnms.helper/.ChatInput']);
