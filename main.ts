@@ -136,7 +136,7 @@ window.addEventListener('keydown',e=>{if(e.altKey&&e.shiftKey&&e.code==='KeyC'){
 
 if(location.hostname==='127.0.0.1'){
  const appNames=[['com.cdcraft.tomo.app','TOMO'],['jp.naver.line.android','LINE'],['com.twitter.android','X']] as const;
- let activeApp='';let androidBusy=false;
+ let activeApp='';let androidBusy=false;const selectOperationLog=(app:string)=>{activeApp=app;window.dispatchEvent(new CustomEvent('dnms-operation-log-select',{detail:app}));};
  for(const [appId,appName] of appNames){
  const panel=document.createElement('details'),title=document.createElement('summary');title.textContent=appName+' 管理画面（Android）';
  const target=document.createElement('input');target.placeholder='会話名（画面上の完全一致）';
@@ -144,9 +144,9 @@ if(location.hostname==='127.0.0.1'){
  const enable=document.createElement('input');enable.type='checkbox';
  const label=document.createElement('label');label.append(enable,' 30秒ごとに監視・返信案生成（外部LLM送信）');
  const status=document.createElement('div'),draft=document.createElement('textarea');draft.readOnly=true;draft.rows=3;
- if(appId==='com.cdcraft.tomo.app'){
+ {
  const bubble=document.createElement('div');bubble.className='chat-attachment';bubble.style.cssText='padding:8px;border:1px solid #64748b;border-radius:12px;margin:6px 0;max-height:150px;overflow:auto;font-size:12px;flex-shrink:0';
- const heading=document.createElement('div');heading.textContent='TOMO エミュレーター操作ログ';heading.style.fontWeight='bold';const current=document.createElement('div');const log=document.createElement('div');bubble.append(heading,current,log);el('form').before(bubble);
+ const heading=document.createElement('div');heading.textContent=appName+' エミュレーター操作ログ';heading.style.fontWeight='bold';const current=document.createElement('div');const log=document.createElement('div');bubble.append(heading,current,log);el('form').before(bubble);bubble.hidden=activeApp!==appId;window.addEventListener('dnms-operation-log-select',e=>{bubble.hidden=(e as CustomEvent<string>).detail!==appId;});
  let lastStatus='',changedAt=Date.now();
  const appendLog=(message:string)=>{changedAt=Date.now();lastStatus=message;const line=document.createElement('div');line.textContent=new Date().toLocaleTimeString('ja-JP')+' '+message;line.style.cssText='border-radius:10px;padding:3px 8px;margin:3px 0;border:1px solid #64748b;overflow-wrap:anywhere';log.append(line);while(log.children.length>20)log.firstElementChild?.remove();bubble.scrollTop=bubble.scrollHeight;};
  appendLog('待機中');
@@ -184,12 +184,12 @@ if(location.hostname==='127.0.0.1'){
  fields.forEach(f=>f.addEventListener('change',()=>{persist();autoSend.checked=false;autoSend.onchange?.(new Event('change'));}));
  const originalDetect=detect.onclick;detect.onclick=async e=>{if(androidBusy){status.textContent='Android操作中';return;}androidBusy=true;try{await originalDetect?.call(detect,e);persist();}finally{androidBusy=false;}};
  const activate=document.createElement('button');activate.type='button';activate.textContent=appName+' を操作対象にする';panel.insertBefore(activate,detect);
- activate.onclick=()=>{if(androidBusy){status.textContent='Android操作中';return;}activeApp=appId;status.textContent=appName+' を操作対象に設定しました';};
- panel.addEventListener('toggle',()=>{if(panel.open&&!androidBusy)activeApp=appId;});
+ activate.onclick=()=>{if(androidBusy){status.textContent='Android操作中';return;}selectOperationLog(appId);status.textContent=appName+' を操作対象に設定しました';};
+ panel.addEventListener('toggle',()=>{if(panel.open&&!androidBusy)selectOperationLog(appId);});
  let busy=false,last='',generation=0;
  const boot=document.createElement('input');boot.type='checkbox';const bootLabel=document.createElement('label');bootLabel.append(boot,' 起動時に未返信を確認して自動返信（TOMO）');if(appId==='com.cdcraft.tomo.app')panel.append(bootLabel);
  const bootKey=('dnms.android.boot.v2:'+appId);
- boot.onchange=()=>{if(!boot.checked){localStorage.removeItem(bootKey);return;}if(pkg.value!=='com.cdcraft.tomo.app'||!target.value.trim()||!selected||!autoSend.checked||!loadRouter().enabled||!loadRouter().key||!confirm('この会話だけに起動時の自動返信を許可しますか？')){boot.checked=false;return;}localStorage.setItem(bootKey,JSON.stringify({room:target.value.trim(),npc:selected}));activeApp=appId;generation++;last='';startup=true;status.textContent='未返信を次回監視で確認します（TOMOを操作対象に設定）';};
+ boot.onchange=()=>{if(!boot.checked){localStorage.removeItem(bootKey);return;}if(pkg.value!=='com.cdcraft.tomo.app'||!target.value.trim()||!selected||!autoSend.checked||!loadRouter().enabled||!loadRouter().key||!confirm('この会話だけに起動時の自動返信を許可しますか？')){boot.checked=false;return;}localStorage.setItem(bootKey,JSON.stringify({room:target.value.trim(),npc:selected}));selectOperationLog(appId);generation++;last='';startup=true;status.textContent='未返信を次回監視で確認します（TOMOを操作対象に設定）';};
  const lineImageNode=(n:Element)=>{
  const id=n.getAttribute('resource-id')??'',desc=n.getAttribute('content-desc')??'',p=(n.getAttribute('bounds')??'').match(/\d+/g)?.map(Number);
  return !!(p?.length===4&&p[2]-p[0]>=120&&p[3]-p[1]>=120&&!/avatar|profile|icon|sticker|emoji|background/i.test(id)&&(/photo|image|picture/i.test(id)||/写真|画像|Photo|Image/i.test(desc)||n.getAttribute('class')==='android.widget.ImageView'));
@@ -316,7 +316,7 @@ if(location.hostname==='127.0.0.1'){
  if(androidBusy||busy||routerBusy||!selected){alert('NPCを選択し、処理終了を待ってください');return;}
  if(!directText&&(!loadRouter().enabled||!loadRouter().key)){alert('OpenRouterを設定してください');return;}
  if(pkg.value!==destination||!['com.cdcraft.tomo.app','jp.naver.line.android'].includes(pkg.value)||!target.value.trim()||!titleId.value||!inputId.value||!sendId.value){alert('対象画面から設定を自動取得してください');return;}
- const id=selected,room=target.value.trim(),app=pkg.value,n=actors[id-1];if(!n)return;
+ const id=selected,room=target.value.trim(),app=pkg.value,n=actors[id-1];if(!n)return;selectOperationLog(appId);
  busy=true;androidBusy=true;routerBusy=true;field.value='';status.textContent='手動操作：エミュレーター画面取得中';
  try{
  const res=await fetch('/__dnms/android/text',{method:'POST',headers:{'X-DNMS-Screen':'1'},signal:AbortSignal.timeout(65000)});if(!res.ok)throw Error('画面取得失敗 HTTP '+res.status+': '+(await res.text()).slice(0,500));
@@ -337,12 +337,12 @@ if(location.hostname==='127.0.0.1'){
  if(appId!=='com.twitter.android'){
  const manual=document.createElement('textarea');manual.placeholder=appName+' に投稿する文章（240文字以内）';manual.maxLength=240;manual.rows=2;
  const sendNow=document.createElement('button');sendNow.type='button';sendNow.textContent=appName+' に直接投稿';
- sendNow.onclick=()=>{if(androidBusy){status.textContent='Android操作中';return;}activeApp=appId;const field=el<HTMLInputElement>('message');field.value=appName+'に投稿して'+(manual.value.trim()?'：'+manual.value.trim():'');void handleAndroidCommand(new Event('submit',{cancelable:true}));};
+ sendNow.onclick=()=>{if(androidBusy){status.textContent='Android操作中';return;}selectOperationLog(appId);const field=el<HTMLInputElement>('message');field.value=appName+'に投稿して'+(manual.value.trim()?'：'+manual.value.trim():'');void handleAndroidCommand(new Event('submit',{cancelable:true}));};
  panel.append(manual,sendNow);
  }
 
- enable.onchange=()=>{if(enable.checked){if(androidBusy){enable.checked=false;status.textContent='Android操作中';return;}activeApp=appId;}if(!enable.checked){boot.checked=false;localStorage.removeItem(bootKey);}generation++;last='';draft.value='';target.disabled=incoming.disabled=titleId.disabled=inputId.disabled=sendId.disabled=enable.checked;if(enable.checked&&(!target.value.trim()||!incoming.value.trim()||!selected||!loadRouter().enabled||!loadRouter().key)){enable.checked=false;target.disabled=incoming.disabled=pkg.disabled=titleId.disabled=inputId.disabled=sendId.disabled=false;status.textContent='会話名・受信ID・NPC・LLMを設定してください';}else status.textContent=enable.checked?'初回画面を基準に監視開始':'停止';};
- if(startup){activeApp=appId;enable.checked=true;target.disabled=incoming.disabled=pkg.disabled=titleId.disabled=inputId.disabled=sendId.disabled=true;status.textContent='起動時の未返信確認待ち';}
+ enable.onchange=()=>{if(enable.checked){if(androidBusy){enable.checked=false;status.textContent='Android操作中';return;}selectOperationLog(appId);}if(!enable.checked){boot.checked=false;localStorage.removeItem(bootKey);}generation++;last='';draft.value='';target.disabled=incoming.disabled=titleId.disabled=inputId.disabled=sendId.disabled=enable.checked;if(enable.checked&&(!target.value.trim()||!incoming.value.trim()||!selected||!loadRouter().enabled||!loadRouter().key)){enable.checked=false;target.disabled=incoming.disabled=pkg.disabled=titleId.disabled=inputId.disabled=sendId.disabled=false;status.textContent='会話名・受信ID・NPC・LLMを設定してください';}else status.textContent=enable.checked?'初回画面を基準に監視開始':'停止';};
+ if(startup){selectOperationLog(appId);enable.checked=true;target.disabled=incoming.disabled=pkg.disabled=titleId.disabled=inputId.disabled=sendId.disabled=true;status.textContent='起動時の未返信確認待ち';}
  setInterval(async()=>{const saved=boot.checked?JSON.parse(localStorage.getItem(bootKey)??'null'):null;const activeId=saved?.npc??selected;if(!enable.checked)return;if(activeApp!==appId||androidBusy||busy||routerBusy||!activeId){status.textContent='監視待機：'+(activeApp!==appId?'操作対象が別アプリ':androidBusy?'Android操作中':busy?'アプリ処理中':routerBusy?'別のAI処理中':'NPC未選択');return;}busy=true;androidBusy=true;const g=generation,id=activeId;status.textContent='定期監視：エミュレーター画面取得中';try{
  const res=await fetch('/__dnms/android/text',{method:'POST',headers:{'X-DNMS-Screen':'1'},signal:AbortSignal.timeout(65000)});if(!res.ok){const detail=(await res.text()).slice(0,500);if(res.status===409||(res.status===503&&/null root node|could not get idle state|UI dump:/i.test(detail))){status.textContent='Android画面取得待ち（30秒後に再試行）: '+detail;return;}throw Error('画面取得失敗 HTTP '+res.status+': '+detail);}
  const xml=new DOMParser().parseFromString(await res.text(),'application/xml');const nodes=Array.from(xml.querySelectorAll('node'));if(xml.querySelector('parsererror')||!nodes.some(n=>n.getAttribute('package')===pkg.value&&(n.getAttribute('text')===target.value.trim()||n.getAttribute('content-desc')===target.value.trim())))throw Error('対象会話を確認できません');
@@ -383,7 +383,8 @@ if(location.hostname==='127.0.0.1'){
  const draft=document.createElement('textarea');draft.placeholder='ポスト・DM・リプライの下書き';draft.rows=3;
  const status=document.createElement('div');status.setAttribute('role','status');
  const button=(label:string,fn:()=>void)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=fn;panel.append(b);};
- const browser=async(action:string,id='',text='')=>{status.textContent='X専用ブラウザ処理中：'+action;const res=await fetch('/__dnms/x/browser',{method:'POST',headers:{'X-DNMS-Screen':'1','Content-Type':'application/json'},body:JSON.stringify({action,id,text}),signal:AbortSignal.timeout(70000)});if(!res.ok)throw Error(await res.text());return await res.json() as {message?:string;text?:string};};
+ const bubble=document.createElement('div');bubble.className='chat-attachment';bubble.hidden=true;bubble.style.cssText='padding:8px;border:1px solid #64748b;border-radius:12px;margin:6px 0;max-height:150px;overflow:auto;font-size:12px;flex-shrink:0';const logHeading=document.createElement('div');logHeading.textContent='X PCブラウザ操作ログ';logHeading.style.fontWeight='bold';const log=document.createElement('div');bubble.append(logHeading,log);el('form').before(bubble);const selectLog=()=>window.dispatchEvent(new CustomEvent('dnms-operation-log-select',{detail:'x-browser'}));window.addEventListener('dnms-operation-log-select',e=>{bubble.hidden=(e as CustomEvent<string>).detail!=='x-browser';});const activateLog=document.createElement('button');activateLog.type='button';activateLog.textContent='X（PCブラウザ）を操作対象にする';activateLog.onclick=selectLog;panel.append(activateLog);panel.addEventListener('toggle',()=>{if(panel.open)selectLog();});new MutationObserver(()=>{const message=status.textContent?.trim();if(!message)return;const line=document.createElement('div');line.textContent=new Date().toLocaleTimeString('ja-JP')+' '+message;line.style.cssText='border-radius:10px;padding:3px 8px;margin:3px 0;border:1px solid #64748b;overflow-wrap:anywhere';log.append(line);while(log.children.length>20)log.firstElementChild?.remove();bubble.scrollTop=bubble.scrollHeight;}).observe(status,{childList:true,characterData:true,subtree:true});status.textContent='待機中';
+ const browser=async(action:string,id='',text='')=>{selectLog();status.textContent='X専用ブラウザ処理中：'+action;const res=await fetch('/__dnms/x/browser',{method:'POST',headers:{'X-DNMS-Screen':'1','Content-Type':'application/json'},body:JSON.stringify({action,id,text}),signal:AbortSignal.timeout(70000)});if(!res.ok)throw Error(await res.text());return await res.json() as {message?:string;text?:string};};
  const run=(action:string,id='',text='')=>{void browser(action,id,text).then(d=>{status.textContent=d.message??'完了';},e=>{status.textContent=String(e);});};
  const open=(url:string)=>{window.open(url,'_blank','noopener,noreferrer');status.textContent='Xを開きました。操作前に @nao7w5zz を確認してください。';};
  button('ログイン・アカウント切替',()=>run('login'));
