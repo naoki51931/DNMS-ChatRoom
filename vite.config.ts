@@ -1,5 +1,5 @@
 import {defineConfig} from 'vite';
-import {execFile} from 'node:child_process';
+import {execFile,spawn} from 'node:child_process';
 import {join} from 'node:path';
 export default defineConfig({plugins:[{name:'dnms-android-screen',configureServer(server){
  if(process.env.DNMS_PC_AGENT!=='1')return;
@@ -13,6 +13,28 @@ export default defineConfig({plugins:[{name:'dnms-android-screen',configureServe
  const result=await new Promise<string>((resolve,reject)=>execFile(process.execPath,[join(process.cwd(),'pc-agent','browser-read.mjs'),u.href],{timeout:65000,maxBuffer:12*1024*1024},(e,out,err)=>e?reject(Error(err.slice(0,500)||e.message)):resolve(out)));
  res.setHeader('Content-Type','application/json');res.setHeader('Cache-Control','no-store');res.end(result);
  }catch(e){res.statusCode=503;res.end(String(e));}
+ });
+ let xBusy=false;
+ server.middlewares.use('/__dnms/x/browser',async(req,res)=>{
+ const host=req.headers.host??'';
+ if(req.method!=='POST'||req.headers['x-dnms-screen']!=='1'||!/^127\.0\.0\.1:\d+$/.test(host)||req.headers.origin!=='http://'+host){res.statusCode=403;res.end();return;}
+ if(xBusy){res.statusCode=409;res.end('X専用ブラウザを閉じてから再試行してください');return;}
+ xBusy=true;
+ try{
+ let raw='';for await(const chunk of req){raw+=chunk;if(raw.length>4096)throw Error('Request too large');}
+ const d=JSON.parse(raw);if(!['login','history','post','reply','repost','dm'].includes(d.action))throw Error('Invalid action');
+ const args=[join(process.cwd(),'pc-agent','x-browser.mjs'),JSON.stringify(d)];
+ if(d.action==='history'){
+ const result=await new Promise<string>((resolve,reject)=>execFile(process.execPath,args,{timeout:65000,maxBuffer:1024*1024},(e,out,err)=>e?reject(Error(err.slice(0,500)||e.message)):resolve(out)));
+ res.setHeader('Content-Type','application/json');res.end(result);xBusy=false;
+ }else{
+ const child=spawn(process.execPath,args,{stdio:['ignore','pipe','pipe']});
+ let responded=false;const finish=(code:number,msg:string)=>{if(responded)return;responded=true;res.statusCode=code;res.setHeader('Content-Type','application/json');res.end(JSON.stringify({message:msg}));};
+ child.stdout.on('data',()=>finish(200,'専用ブラウザで操作してください。完了後閉じてください'));
+ child.stderr.on('data',chunk=>finish(503,String(chunk).slice(0,500)));
+ child.on('error',e=>{xBusy=false;finish(503,e.message);});child.on('close',()=>{xBusy=false;finish(503,'ブラウザ終了');});
+ }
+ }catch(e){xBusy=false;res.statusCode=503;res.end(String(e));}
  });
  let lastSend=0,sending=false,reading=false;
  server.middlewares.use('/__dnms/android/image',async(req,res)=>{
