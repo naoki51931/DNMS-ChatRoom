@@ -227,6 +227,8 @@ if(location.hostname==='127.0.0.1'){
  return '';
  };
  const captureReplyImage=async(room:string,rows:string[])=>{
+ // Text-only TOMO messages must not trigger image expansion or screenshot upload.
+ if(appId==='com.cdcraft.tomo.app'&&!/画像|写真|詰将棋|添付|この問題|この絵|このスクショ/.test(rows.join('\n')))return undefined;
  if(sessionStorage.getItem('dnms.android.vision')!=='1'){if(appId==='jp.naver.line.android'&&/画像|写真|これ|この問題/.test(rows.join('\n')))throw Error('画像送信許可をONにしてください');return undefined;}
  const verify=async()=>{let res:Response|undefined;for(let attempt=0;attempt<3;attempt++){await new Promise(resolve=>setTimeout(resolve,1200));res=await fetch('/__dnms/android/text',{method:'POST',headers:{'X-DNMS-Screen':'1'},signal:AbortSignal.timeout(65000)});if(res.ok)break;const detail=await res.text();if(![409,503].includes(res.status)||attempt===2)throw Error('画像取得前後の会話確認失敗 HTTP '+res.status+': '+detail.slice(0,300));}if(!res?.ok)throw Error('画像取得前後の会話確認失敗');const xml=new DOMParser().parseFromString(await res.text(),'application/xml');const nodes=Array.from(xml.querySelectorAll('node'));if(xml.querySelector('parsererror')||!nodes.some(n=>n.getAttribute('package')===appId&&(appId==='jp.naver.line.android'?n.getAttribute('resource-id')===appId+':id/header_title'&&n.getAttribute('text')===room:n.getAttribute('class')==='android.widget.ImageView'&&n.getAttribute('content-desc')===room))||JSON.stringify(appId==='jp.naver.line.android'?linePending(nodes,room):pending(nodes))!==JSON.stringify(rows))throw Error('画像取得中に会話が変化しました');return nodes;};
  const before=await verify();status.textContent='Android画像PNG取得中';
