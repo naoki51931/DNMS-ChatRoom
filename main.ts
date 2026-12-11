@@ -111,6 +111,18 @@ function updateMentions(){const pos=mentionInput.selectionStart??mentionInput.va
 mentionInput.addEventListener('input',updateMentions);mentionInput.addEventListener('click',updateMentions);mentionInput.addEventListener('blur',closeMentions);
 mentionInput.addEventListener('keydown',e=>{if(e.isComposing||mentionMenu.hidden)return;if(e.key==='Escape'){e.preventDefault();closeMentions();}else if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();mentionIndex=(mentionIndex+(e.key==='ArrowDown'?1:-1)+mentionIds.length)%mentionIds.length;highlightMention();}else if(e.key==='Enter'||e.key==='Tab'){e.preventDefault();chooseMention(mentionIds[mentionIndex]);}});
 
+ // Browser-local chat input history (also captures external chat commands).
+ const inputHistoryKey='dnms.chat.inputHistory.v1';
+ let inputHistory:string[]=[];
+ try{const saved=JSON.parse(localStorage.getItem(inputHistoryKey)||'[]');if(Array.isArray(saved))inputHistory=saved.filter((v:unknown):v is string=>typeof v==='string'&&!!v.trim()).slice(0,200);}catch{}
+ let historyIndex=-1,historyDraft='';
+ const historyMenu=document.createElement('div');historyMenu.hidden=true;historyMenu.style.cssText='max-height:240px;overflow:auto;border:1px solid #64748b;border-radius:8px;padding:6px;background:var(--panel,#20252e)';el('form').before(historyMenu);
+ const closeInputHistory=()=>{historyMenu.hidden=true;historyIndex=-1;};
+ const showInputHistory=()=>{historyMenu.replaceChildren();const h=document.createElement('small');h.textContent='送信履歴（↑↓で選択・Enterで入力・Escで閉じる）';historyMenu.append(h);inputHistory.forEach((v,i)=>{const button=document.createElement('button');button.type='button';button.textContent=v;button.style.cssText='display:block;width:100%;text-align:left;white-space:pre-wrap;margin:3px 0;'+(i===historyIndex?'outline:2px solid #60a5fa;':'');button.onmousedown=e=>e.preventDefault();button.onclick=()=>{mentionInput.value=v;closeInputHistory();mentionInput.focus();};historyMenu.append(button);});historyMenu.hidden=false;historyMenu.children[historyIndex+1]?.scrollIntoView({block:'nearest'});};
+ window.addEventListener('submit',e=>{if(e.target!==el('form'))return;const value=mentionInput.value.trim();if(!value)return;inputHistory=[value,...inputHistory.filter(v=>v!==value)].slice(0,200);try{localStorage.setItem(inputHistoryKey,JSON.stringify(inputHistory));}catch{}closeInputHistory();},true);
+ mentionInput.addEventListener('input',closeInputHistory);
+ mentionInput.addEventListener('keydown',e=>{if(e.isComposing||!mentionMenu.hidden)return;if(e.key==='ArrowUp'&&inputHistory.length){e.preventDefault();if(historyIndex<0){historyDraft=mentionInput.value;historyIndex=0;mentionInput.value=inputHistory[0];}else{historyIndex=Math.min(historyIndex+1,inputHistory.length-1);mentionInput.value=inputHistory[historyIndex];showInputHistory();}mentionInput.setSelectionRange(mentionInput.value.length,mentionInput.value.length);}else if(e.key==='ArrowDown'&&historyIndex>=0){e.preventDefault();historyIndex--;mentionInput.value=historyIndex<0?historyDraft:inputHistory[historyIndex];if(historyIndex<0)closeInputHistory();else if(!historyMenu.hidden)showInputHistory();}else if(e.key==='Escape'&&historyIndex>=0){e.preventDefault();mentionInput.value=historyDraft;closeInputHistory();}else if(e.key==='Enter'&&!historyMenu.hidden){e.preventDefault();closeInputHistory();}});
+
 mountRouter();
 const timedAndroidPermission=(input:HTMLInputElement)=>{
  let deadline=0;
