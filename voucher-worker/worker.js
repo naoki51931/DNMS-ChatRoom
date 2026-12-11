@@ -6,7 +6,8 @@ export default {async fetch(req,env){
  if(req.method!=='POST')return new Response('Method not allowed',{status:405,headers});
  const path=new URL(req.url).pathname;
  if(path==='/issue'&&(!env.ADMIN_PASSWORD||req.headers.get('CF-Connecting-IP')!==env.ISSUER_IP||req.headers.get('Authorization')!=='Bearer '+env.ADMIN_PASSWORD))return new Response(JSON.stringify({error:'発行権限なし'}),{status:403,headers});
- if(!['/issue','/chat'].includes(path))return new Response('Not found',{status:404,headers});
+ if(path==='/test-issue'&&(!env.TEST_TOKEN||req.headers.get('Authorization')!=='Bearer '+env.TEST_TOKEN))return new Response(JSON.stringify({error:'テスト認証失敗'}),{status:403,headers});
+ if(!['/issue','/test-issue','/chat'].includes(path))return new Response('Not found',{status:404,headers});
  const result=await env.VOUCHERS.get(env.VOUCHERS.idFromName('global')).fetch(req);
  return new Response(result.body,{status:result.status,headers});
 }};
@@ -14,13 +15,14 @@ export class VoucherStore{
  constructor(ctx,env){this.ctx=ctx;this.env=env;}
  async fetch(req){
  const json=(v,status=200)=>Response.json(v,{status});
- if(new URL(req.url).pathname==='/issue'){
- const code=crypto.randomUUID();await this.ctx.storage.put('voucher:'+code,{expires:Date.now()+86400000});return json({code,expiresIn:86400});
+ const path=new URL(req.url).pathname;
+ if(path==='/issue'||path==='/test-issue'){
+ const test=path==='/test-issue',expiresIn=test?300:86400;const code=crypto.randomUUID();await this.ctx.storage.put('voucher:'+code,{expires:Date.now()+expiresIn*1000,test});return json({code,expiresIn});
  }
  const raw=await req.text();if(raw.length>100000)return json({error:'入力上限'},413);
  let d;try{d=JSON.parse(raw);}catch{return json({error:'Invalid JSON'},400);}
  const code=req.headers.get('Authorization')?.replace(/^Bearer /,'')||'';
- const voucher=await this.ctx.storage.get('voucher:'+code);
+ const voucher=await this.ctx.storage.transaction(async tx=>{const k='voucher:'+code;const v=await tx.get(k);if(v?.test&&v.expires>Date.now())await tx.delete(k);return v;});
  if(!voucher||voucher.expires<Date.now())return json({error:'無料券が無効または期限切れ'},403);
  if(!this.env.OPENROUTER_KEY)return json({error:'サーバーキー未設定'},503);
  if(!Array.isArray(d.messages)||d.messages.length>30||d.messages.some(m=>!['system','user','assistant'].includes(m.role)||typeof m.content!=='string'))return json({error:'無料券はテキストのみ対応'},400);
