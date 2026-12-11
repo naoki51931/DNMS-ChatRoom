@@ -26,10 +26,11 @@ export class VoucherStore{
  if(!voucher||voucher.expires<Date.now())return json({error:'無料券が無効または期限切れ'},403);
  if(!this.env.OPENROUTER_KEY)return json({error:'サーバーキー未設定'},503);
  if(!Array.isArray(d.messages)||d.messages.length>30||d.messages.some(m=>!['system','user','assistant'].includes(m.role)||typeof m.content!=='string'))return json({error:'無料券はテキストのみ対応'},400);
+ const model=typeof d.model==='string'?d.model.trim():'openrouter/free';if(!/^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.:-]+$/.test(model)||model.length>200)return json({error:'無効なモデルID'},400);
  const day=new Date().toISOString().slice(0,10);
  const count=await this.ctx.storage.transaction(async tx=>{const k='count:'+day;const n=await tx.get(k)||0;if(n>=100)return -1;await tx.put(k,n+1);return n+1;});
  if(count<0)return json({error:'本日の無料利用回数上限'},429);
- const response=await fetch('https://openrouter.ai/api/v1/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+this.env.OPENROUTER_KEY,'Content-Type':'application/json'},body:JSON.stringify({model:'openrouter/free',messages:d.messages,max_tokens:1024})});
+ const response=await fetch('https://openrouter.ai/api/v1/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+this.env.OPENROUTER_KEY,'Content-Type':'application/json'},body:JSON.stringify({model,messages:d.messages,max_tokens:1024})});
  return new Response(await response.text(),{status:response.status,headers:{'Content-Type':'application/json'}});
  }
 }
