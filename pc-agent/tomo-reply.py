@@ -28,24 +28,37 @@ if edit.get("text","") not in ("","メッセージを入力...","メッセージ
     raise RuntimeError("Existing draft; refusing to overwrite")
 row=unique([n for n in ns if n.get("class")=="android.view.View" and label(n)==d["replyTarget"]])
 if d["replyMode"]=="quote":
-    x,y=point(row)
-    run("shell","input","swipe",x,y,x,y,"850")
-    # Menus may expose the same action through nested accessibility nodes.
     reply_label = "\u8fd4\u4fe1"
-    for attempt in range(4):
-        time.sleep(.5)
-        menu = nodes(require_room=False)
-        candidates = [n for n in menu if reply_label in ((n.get("text") or "").strip(), (n.get("content-desc") or "").strip()) and n.get("enabled") != "false"]
-        clickable = [n for n in candidates if n.get("clickable") == "true"]
-        candidates = clickable or candidates
+    a,b,c,e=map(int,re.findall(r"\d+",row.get("bounds","")))
+    body=d["replyTarget"].split("\n")[1:-1]
+    body="\n".join(body).strip()
+    # Prefer the actual message bubble over the full accessibility row.
+    children=[n for n in row.iter("node") if n is not row and body and label(n).strip()==body]
+    positions=[]
+    for n in children:
+        try: positions.append(point(n))
+        except (ValueError,RuntimeError): pass
+    # Incoming messages are left aligned; avoid the avatar and timestamp.
+    for fx,fy in ((.25,.55),(.35,.55),(.5,.5),(.2,.7)):
+        positions.append((str(int(a+(c-a)*fx)),str(int(b+(e-b)*fy))))
+    found=False
+    for x,y in dict.fromkeys(positions):
+        current=nodes()
+        if not any(label(n)==d["replyTarget"] and n.get("bounds")==row.get("bounds") for n in current):
+            raise RuntimeError("Target moved; retry from chat room")
+        run("shell","input","swipe",x,y,x,y,"1200")
+        time.sleep(.7)
+        menu=nodes(require_room=False)
+        candidates=[n for n in menu if reply_label in ((n.get("text") or "").strip(),(n.get("content-desc") or "").strip()) and n.get("enabled")!="false"]
         if candidates:
-            centers = {point(n): n for n in candidates}
-            if len(centers) == 1:
-                tap(next(iter(centers.values())))
-                break
-            raise RuntimeError("Multiple distinct reply menu actions; refusing to tap")
-        if attempt == 3:
-            raise RuntimeError("Reply menu action not found; labels=" + ascii([label(n) for n in menu if label(n)][:40]))
+            clickable=[n for n in candidates if n.get("clickable")=="true"]
+            tap(unique(clickable or candidates))
+            found=True
+            break
+        if not any(n.get("class")=="android.widget.EditText" for n in menu):
+            raise RuntimeError("Unexpected screen after long press; inspect manually")
+    if not found:
+        raise RuntimeError("Reply menu did not open after long press at message bubble positions")
     time.sleep(.6)
     ns=nodes()
     if not any(d["replyTarget"].split("\n")[0] in label(n) for n in ns if n.get("class")=="android.widget.EditText" or "返信" in label(n)):
