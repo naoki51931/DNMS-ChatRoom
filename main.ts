@@ -204,6 +204,7 @@ if(location.hostname==='127.0.0.1'){
  const appNames=[['com.cdcraft.tomo.app','TOMO'],['jp.naver.line.android','LINE'],['com.twitter.android','X']] as const;
  let activeApp='';let androidBusy=false;let batchStop:(()=>void)|undefined;const selectOperationLog=(app:string)=>{activeApp=app;window.dispatchEvent(new CustomEvent('dnms-operation-log-select',{detail:app}));};
  for(const [appId,appName] of appNames){
+ if(appId==='com.twitter.android')continue; // Android X is hidden; PC browser integration remains available.
  const panel=document.createElement('details'),title=document.createElement('summary');title.textContent=appName+' 管理画面（Android）';
  const target=document.createElement('input');target.placeholder='会話名（画面上の完全一致）';
  const incoming=document.createElement('input');incoming.placeholder='受信メッセージの resource-id';
