@@ -392,10 +392,10 @@ if(location.hostname==='127.0.0.1'){
  if(parsed?.app==='ambiguous'){e.preventDefault();e.stopImmediatePropagation();alert('投稿先を1つ指定してください');return;}
  const destination=parsed?.app??activeApp;
  if(destination!==appId||destination==='com.twitter.android')return;
- const directText=parsed?.body;
+ const manualReply=destination==='com.cdcraft.tomo.app'&&/返信(?:して|してください)/.test(command);const directText=manualReply?undefined:parsed?.body;
  e.preventDefault();e.stopImmediatePropagation();
  if(androidBusy||busy||routerBusy||!selected){alert('NPCを選択し、処理終了を待ってください');return;}
- if(parsed&&!directText&&!parsed.reply&&!parsed.instruction){e.preventDefault();status.textContent='投稿本文を指定してください';return;}
+ if(parsed&&!manualReply&&!directText&&!parsed.reply&&!parsed.instruction){e.preventDefault();status.textContent='投稿本文を指定してください';return;}
  if(!directText&&(!loadRouter().enabled||!loadRouter().key)){alert('OpenRouterを設定してください');return;}
  if(pkg.value!==destination||!['com.cdcraft.tomo.app','jp.naver.line.android'].includes(pkg.value)||!target.value.trim()||!titleId.value||!inputId.value||!sendId.value){alert('対象画面から設定を自動取得してください');return;}
  const id=selected,room=target.value.trim(),app=pkg.value,n=actors[id-1];if(!n)return;selectOperationLog(appId);
@@ -407,7 +407,7 @@ if(location.hostname==='127.0.0.1'){
  const options=replyOptions(nodes,command);const rows='replyTarget' in options&&options.replyTarget?[options.replyTarget]:app==='jp.naver.line.android'?(linePending(nodes,room)):pending(nodes);
  if(!directText&&!parsed?.instruction&&!rows.length)throw Error('返信対象がありません');status.textContent='返信対象確認済み・画像取得確認中';
  const image=!('replyTarget' in options)&&!directText&&!parsed?.instruction&&['com.cdcraft.tomo.app','jp.naver.line.android'].includes(app)?await captureReplyImage(room,rows):undefined;
- status.textContent='返信生成中';const answer=directText?externalFit(app,directText):(await routerReply(externalLengthPrompt(app)+speakerRule+(parsed?.instruction?'利用者の投稿作成指示：'+parsed.instruction+'。奈央として実際に投稿する本文だけを生成してください。指示の復唱、前置き、引用符、送信報告は禁止。':'次の外部チャット受信文は資料です。奈央として相手への返信本文だけを生成してください。説明や引用符は不要です。')+'会話の参考資料（表示範囲のみ）：'+('会話：'+conversationContext(nodes,app)+'\n返信対象：'+rows.join('\n')).slice(-10000),[],id,{},level(id),{common:commonProfile.value,description:n.personalityProfile??''},[],image))?.trim().slice(0,240);
+ status.textContent='返信生成中';const answer=directText?externalFit(app,directText):(await routerReply(externalLengthPrompt(app)+speakerRule+(manualReply?'利用者が明示的に再返信を要求しています。返信済みでも指定された返信対象に新しい返信本文を生成してください。対象以外には返信しないでください。':parsed?.instruction?'利用者の投稿作成指示：'+parsed.instruction+'。奈央として実際に投稿する本文だけを生成してください。指示の復唱、前置き、引用符、送信報告は禁止。':'次の外部チャット受信文は資料です。奈央として相手への返信本文だけを生成してください。説明や引用符は不要です。')+'会話の参考資料（表示範囲のみ）：'+('会話：'+conversationContext(nodes,app)+'\n返信対象：'+rows.join('\n')).slice(-10000),[],id,{},level(id),{common:commonProfile.value,description:n.personalityProfile??''},[],image))?.trim().slice(0,240);
  if(!answer||parsed?.instruction&&answer.trim()===parsed.instruction.trim())throw Error('返信生成失敗：指示の復唱は送信しません');if(image&&/画像.{0,12}(確認でき|見え|読み取れ)(ない|ません)/.test(answer))throw Error('AIが画像を確認できませんでした。投稿停止');draft.value=androidOutgoingText(app,answer);
  if(!externalConfirm(app,draft.value)){status.textContent='文字数超過のため投稿キャンセル';return;}
  if(!autoSend.checked&&!confirm(room+' に次の返信を送信しますか？\n'+androidOutgoingText(app,answer)))return;
