@@ -421,7 +421,7 @@ if(location.hostname==='127.0.0.1'){
  const dialog=document.createElement('dialog');dialog.style.cssText='width:min(650px,90vw);max-height:85vh;overflow:auto;padding:20px;background:var(--panel,#20252e);color:inherit';
  const h=document.createElement('h3');h.textContent='返信対象を確認・選択';dialog.append(h);
  const finish=(v:number)=>{dialog.close();dialog.remove();resolve(v);};
- choices.forEach((v,i)=>{const button=document.createElement('button');button.type='button';button.style.cssText='display:block;width:100%;white-space:pre-wrap;text-align:left;margin:8px 0;padding:10px';button.textContent=(i===index?'【AI推奨】 ':'')+v;button.onclick=()=>finish(i);dialog.append(button);});
+ choices.forEach((v,i)=>{const button=document.createElement('button');button.type='button';button.style.cssText='display:block;width:100%;white-space:pre-wrap;text-align:left;margin:8px 0;padding:10px';let display=v;if(app==='jp.naver.line.android'){try{const item=JSON.parse(v);display='投稿者：'+(item.sender||'不明')+'\n'+item.body;}catch{}}button.textContent=(i===index?'【AI推奨】\n':'')+display;button.onclick=()=>finish(i);dialog.append(button);});
  const cancel=document.createElement('button');cancel.type='button';cancel.textContent='キャンセル';cancel.onclick=()=>finish(-1);dialog.append(cancel);dialog.addEventListener('cancel',e=>{e.preventDefault();finish(-1);});document.body.append(dialog);dialog.showModal();
  });
  if(chosen<0){status.textContent='返信対象の選択をキャンセルしました';return;}
