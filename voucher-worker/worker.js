@@ -17,7 +17,7 @@ export class VoucherStore{
  const json=(v,status=200)=>Response.json(v,{status});
  const path=new URL(req.url).pathname;
  if(path==='/issue'||path==='/test-issue'){
- const test=path==='/test-issue',expiresIn=test?300:86400;const code=crypto.randomUUID();await this.ctx.storage.put('voucher:'+code,{expires:Date.now()+expiresIn*1000,test});return json({code,expiresIn});
+ const test=path==='/test-issue',expiresIn=test?300:86400;const code='free-ticket-'+crypto.randomUUID();await this.ctx.storage.put('voucher:'+code,{expires:Date.now()+expiresIn*1000,test});return json({code,expiresIn});
  }
  const raw=await req.text();if(raw.length>100000)return json({error:'入力上限'},413);
  let d;try{d=JSON.parse(raw);}catch{return json({error:'Invalid JSON'},400);}
