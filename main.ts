@@ -388,11 +388,11 @@ if(location.hostname==='127.0.0.1'){
  const field=el<HTMLInputElement>('message');const command=field.value.trim();
  const parsed=externalParsedOverride??parseExternalPost(command);
  const short=/^(?:@(?:NPC)?\d+\s*)?(?:実際に|自動で)?(?:投稿|送信|返信)(?:して|してください)[。！!]?$/;
- if(!parsed&&!short.test(command)&&!(activeApp==='com.cdcraft.tomo.app'&&/返信(?:して|してください)/.test(command)))return;
+ if(!parsed&&!short.test(command)&&!(['com.cdcraft.tomo.app','jp.naver.line.android'].includes(activeApp)&&/返信(?:して|してください)/.test(command)))return;
  if(parsed?.app==='ambiguous'){e.preventDefault();e.stopImmediatePropagation();alert('投稿先を1つ指定してください');return;}
  const destination=parsed?.app??activeApp;
  if(destination!==appId||destination==='com.twitter.android')return;
- const manualReply=destination==='com.cdcraft.tomo.app'&&/返信(?:して|してください)/.test(command);const directText=manualReply?undefined:parsed?.body;
+ const manualReply=['com.cdcraft.tomo.app','jp.naver.line.android'].includes(destination)&&/返信(?:して|してください)/.test(command);const directText=manualReply?undefined:parsed?.body;
  e.preventDefault();e.stopImmediatePropagation();
  if(androidBusy||busy||routerBusy||!selected){alert('NPCを選択し、処理終了を待ってください');return;}
  if(parsed&&!manualReply&&!directText&&!parsed.reply&&!parsed.instruction){e.preventDefault();status.textContent='投稿本文を指定してください';return;}
@@ -406,7 +406,7 @@ if(location.hostname==='127.0.0.1'){
  if(xml.querySelector('parsererror')||!nodes.some(n=>app==='jp.naver.line.android'?n.getAttribute('resource-id')===titleId.value&&n.getAttribute('text')===room:n.getAttribute('class')==='android.widget.ImageView'&&n.getAttribute('content-desc')===room))throw Error('会話が一致しません');
  let options:{replyMode?:string;replyTarget?:string}={};
  if(manualReply){
- const visible=nodes.filter(n=>n.getAttribute('package')===app&&n.getAttribute('class')==='android.view.View').map(n=>n.getAttribute('content-desc')||'').filter(v=>/^[^\n]+\n[\s\S]+\n\d{1,2}:\d{2}$/.test(v)&&!/^\d{1,2}:\d{2}\n/.test(v));
+ const visible=app==='jp.naver.line.android'?nodes.filter(n=>n.getAttribute('resource-id')===app+':id/chat_ui_row_swipeable_framelayout').flatMap(row=>{const children=Array.from(row.querySelectorAll('node'));const body=[...new Set(children.filter(n=>/message_text|message_body|row_text/i.test(n.getAttribute('resource-id')??'')&&n.getAttribute('text')).map(n=>n.getAttribute('text')!))].join('\n');return body?[JSON.stringify({sender:lineSpeaker(children),body})]:[];}):nodes.filter(n=>n.getAttribute('package')===app&&n.getAttribute('class')==='android.view.View').map(n=>n.getAttribute('content-desc')||'').filter(v=>/^[^\n]+\n[\s\S]+\n\d{1,2}:\d{2}$/.test(v)&&!/^\d{1,2}:\d{2}\n/.test(v));
  const choices=[...new Set(visible)];
  if(!choices.length)throw Error('画面内に返信可能なコメントがありません');
  status.textContent='会話履歴と返信指示をLLMで照合中';
