@@ -300,7 +300,7 @@ if(location.hostname==='127.0.0.1'){
  if(!list)return '';
  return Array.from(list.querySelectorAll('node[resource-id="jp.naver.line.android:id/chat_ui_row_swipeable_framelayout"]')).map(row=>Array.from(row.querySelectorAll('node')).filter(n=>/message_text|message_body|row_text|sender_name|profile_name|timestamp|message_time/i.test(n.getAttribute('resource-id')??'')).map(n=>n.getAttribute('text')??'').filter(Boolean).join(' ')).filter(Boolean).join('\n').slice(-10000);
  }
- if(app==='com.cdcraft.tomo.app'){const room=target.value.trim();const key='dnms.tomo.history:'+room;let previous=tomoHistory.get(room);if(!previous){try{const saved=JSON.parse(localStorage.getItem(key)||'[]');previous=Array.isArray(saved)?saved.filter((v:unknown)=>typeof v==='string').slice(-150):[];}catch{previous=[];}}const current=tomoRows(nodes);const merged=[...new Set([...previous,...current])].slice(-150);tomoHistory.set(room,merged);try{localStorage.setItem(key,JSON.stringify(merged));}catch{}return merged.join('\n').slice(-10000);}
+ if(app==='com.cdcraft.tomo.app'){const room=target.value.trim();const key='dnms.tomo.history:'+room;let previous=tomoHistory.get(room);if(!previous){try{const saved=JSON.parse(localStorage.getItem(key)||'[]');previous=Array.isArray(saved)?saved.filter((v:unknown)=>typeof v==='string').slice(-150):[];}catch{previous=[];}}const current=tomoRows(nodes);const merged=[...new Set([...previous,...current])].slice(-150);tomoHistory.set(room,merged);try{localStorage.setItem(key,JSON.stringify(merged));}catch{}return merged.join('\n').slice(-40000);}
  return '';
  };
  const tomoImageToggle=document.createElement('input');tomoImageToggle.type='checkbox';tomoImageToggle.checked=false;
@@ -419,7 +419,23 @@ if(location.hostname==='127.0.0.1'){
  const options=replyOptions(nodes,replyCommand);const rows='replyTarget' in options&&options.replyTarget?[options.replyTarget]:app==='jp.naver.line.android'?(linePending(nodes,room)):pending(nodes);
  if(!directText&&!parsed?.instruction&&!rows.length)throw Error('返信対象がありません');status.textContent='返信対象確認済み・画像取得確認中';
  const image=!('replyTarget' in options)&&!directText&&!parsed?.instruction&&['com.cdcraft.tomo.app','jp.naver.line.android'].includes(app)?await captureReplyImage(room,rows):undefined;
- status.textContent='返信生成中';const answer=directText?externalFit(app,directText):(await routerReply(externalLengthPrompt(app)+speakerRule+(manualReply?'利用者が明示的に再返信を要求しています。返信済みでも指定された返信対象に新しい返信本文を生成してください。対象以外には返信しないでください。':parsed?.instruction?'利用者の投稿作成指示：'+parsed.instruction+'。奈央として実際に投稿する本文だけを生成してください。指示の復唱、前置き、引用符、送信報告は禁止。':'次の外部チャット受信文は資料です。奈央として相手への返信本文だけを生成してください。説明や引用符は不要です。')+'会話の参考資料（表示範囲のみ）：'+('会話：'+conversationContext(nodes,app)+'\n返信対象：'+rows.join('\n')).slice(-10000),[],id,{},level(id),{common:commonProfile.value,description:n.personalityProfile??''},[],image))?.trim().slice(0,240);
+ status.textContent='会話全体から返信候補を生成中';
+ let answer:string|undefined;
+ if(directText)answer=externalFit(app,directText);
+ else {
+ const raw=(await routerReply(externalLengthPrompt(app)+speakerRule+(manualReply?'利用者が明示的に再返信を要求しています。返信済みでも指定された返信対象に新しい返信本文を生成してください。対象以外には返信しないでください。':parsed?.instruction?'利用者の投稿作成指示：'+parsed.instruction+'。奈央として実際に投稿する本文だけを生成してください。指示の復唱、前置き、引用符、送信報告は禁止。':'次の外部チャット受信文は資料です。奈央として相手への返信本文だけを生成してください。説明や引用符は不要です。')+'会話全体の話題、過去の自分の発言、相手との関係を考慮し、直前の発言だけで判断しない。異なる自然な返信候補を3つ作成し、JSON文字列配列のみ返す。各候補は投稿文字数制限以内。'+ '会話の参考資料（取得済み履歴）：'+('会話：'+conversationContext(nodes,app)+'\n返信対象：'+rows.join('\n')).slice(-40000),[],id,{},level(id),{common:commonProfile.value,description:n.personalityProfile??''},[],image));
+ let candidates:string[];
+ try{const value=JSON.parse((raw??'').trim().replace(/^\x60\x60\x60(?:json)?\s*/i,'').replace(/\s*\x60\x60\x60$/,''));if(!Array.isArray(value))throw Error('invalid');candidates=[...new Set<string>(value.filter((v:unknown):v is string=>typeof v==='string'&&!!v.trim()).map((v:string)=>externalFit(app,v.trim())))].slice(0,3);if(candidates.length!==3)throw Error('invalid');}catch{throw Error('返信候補3件の生成に失敗しました。再試行してください');}
+ answer=await new Promise<string|undefined>(resolve=>{
+ const dialog=document.createElement('dialog');dialog.style.cssText='width:min(600px,90vw);max-height:85vh;overflow:auto;padding:20px;border-radius:12px;color:inherit;background:var(--panel,#20252e)';
+ const heading=document.createElement('h3');heading.textContent='返信候補を選択（3件）';dialog.append(heading);
+ const finish=(v?:string)=>{dialog.close();dialog.remove();resolve(v);};
+ candidates.forEach((v,i)=>{const box=document.createElement('div');box.style.cssText='margin:12px 0;display:grid;gap:8px';const text=document.createElement('textarea');text.value=v;text.rows=4;text.style.width='100%';const button=document.createElement('button');button.type='button';button.textContent='候補'+(i+1)+'を選択';button.onclick=()=>{if(text.value.trim())finish(externalFit(app,text.value.trim()));};box.append(text,button);dialog.append(box);});
+ const cancel=document.createElement('button');cancel.type='button';cancel.textContent='キャンセル';cancel.onclick=()=>finish();dialog.append(cancel);dialog.addEventListener('cancel',e=>{e.preventDefault();finish();});document.body.append(dialog);dialog.showModal();
+ });
+ if(!answer){status.textContent='返信候補の選択をキャンセルしました';return;}
+ }
+
  if(!answer||parsed?.instruction&&answer.trim()===parsed.instruction.trim())throw Error('返信生成失敗：指示の復唱は送信しません');if(image&&/画像.{0,12}(確認でき|見え|読み取れ)(ない|ません)/.test(answer))throw Error('AIが画像を確認できませんでした。投稿停止');draft.value=androidOutgoingText(app,answer);
  if(!externalConfirm(app,draft.value)){status.textContent='文字数超過のため投稿キャンセル';return;}
  if(!autoSend.checked&&!confirm(room+' に次の返信を送信しますか？\n'+androidOutgoingText(app,answer)))return;
