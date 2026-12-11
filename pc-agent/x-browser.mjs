@@ -17,7 +17,7 @@ try{
  await page.goto('https://x.com/nao7w5zz',{waitUntil:'domcontentloaded'});
  await page.locator('[data-testid="tweetText"]').first().waitFor({timeout:15000});
  const seen=new Set();
- for(let i=0;i<8;i++){for(const t of await page.locator('[data-testid="tweetText"]').allTextContents())seen.add(t);if([...seen].join('\n').length>=10000)break;await page.mouse.wheel(0,700);await page.waitForTimeout(650);}
+ for(let i=0;i<8;i++){for(const t of await page.locator('article[data-testid="tweet"]').evaluateAll(articles=>articles.map(a=>{const author=a.querySelector('[data-testid="User-Name"]')?.innerText||'不明';const body=a.querySelector('[data-testid="tweetText"]')?.innerText||'';const time=a.querySelector('time')?.getAttribute('datetime')||'';const url=a.querySelector('a:has(time)')?.getAttribute('href')||'';return body?JSON.stringify({author,time,url,body}):'';}).filter(Boolean)))seen.add(t);if([...seen].join('\n').length>=10000)break;await page.mouse.wheel(0,700);await page.waitForTimeout(650);}
  console.log(JSON.stringify({text:[...seen].join('\n').slice(0,10000)}));
  }else{
  const id=String(d.id||'');if(['reply','repost'].includes(d.action)&&!/^\d+$/.test(id))throw Error('Invalid post ID');
