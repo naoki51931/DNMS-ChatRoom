@@ -5,8 +5,16 @@ pkg = "com.cdcraft.tomo.app"
 def run(*args):
     return subprocess.check_output([adb,"-s",serial,*args],timeout=25)
 def nodes(require_room=True):
-    run("shell","uiautomator","dump","/data/local/tmp/dnms-reply.xml")
-    ns=list(ET.fromstring(run("shell","cat","/data/local/tmp/dnms-reply.xml")).iter("node"))
+    for attempt in range(4):
+        try:
+            run("shell","rm","-f","/data/local/tmp/dnms-reply.xml")
+            result=run("shell","uiautomator","dump","/data/local/tmp/dnms-reply.xml")
+            if b"ERROR" in result: raise RuntimeError("UI dump failed")
+            ns=list(ET.fromstring(run("shell","cat","/data/local/tmp/dnms-reply.xml")).iter("node"))
+            break
+        except (RuntimeError,ET.ParseError,subprocess.SubprocessError):
+            if attempt==3: raise RuntimeError("UI dump failed after four attempts")
+            time.sleep(.6)
     if require_room and not any(n.get("package")==pkg and n.get("class")=="android.widget.ImageView" and n.get("content-desc")==d["title"] for n in ns):
         raise RuntimeError("Wrong room")
     return [n for n in ns if n.get("package")==pkg]
@@ -61,8 +69,23 @@ if d["replyMode"]=="quote":
         raise RuntimeError("Reply menu did not open after long press at message bubble positions")
     time.sleep(.6)
     ns=nodes()
-    if not any(d["replyTarget"].split("\n")[0] in label(n) for n in ns if n.get("class")=="android.widget.EditText" or "返信" in label(n)):
-        raise RuntimeError("Quote preview not verified; inspect manually")
+    sender=d["replyTarget"].split("\n")[0].strip()
+    body="\n".join(d["replyTarget"].split("\n")[1:-1]).strip()
+    def verify_preview(ns):
+        edit=unique([n for n in ns if n.get("class")=="android.widget.EditText"])
+        ex,ey=map(int,point(edit))
+        nearby=[]
+        for n in ns:
+            try: x,y=map(int,point(n))
+            except (ValueError,RuntimeError): continue
+            if ey-220<=y<ey and label(n).strip()!=d["replyTarget"].strip():
+                nearby.append(label(n).strip())
+        return bool(sender and body and any(sender in v for v in nearby) and any(body in v for v in nearby))
+    for attempt in range(3):
+        if verify_preview(ns): break
+        if attempt==2: raise RuntimeError("Quote preview not verified near composer; inspect manually")
+        time.sleep(.6)
+        ns=nodes()
 elif d["replyMode"]=="mention":
     name=d["replyTarget"].split("\n")[0].strip()
     if not name or name.lower() in ("all","全員"): raise RuntimeError("Invalid mention")
