@@ -4,6 +4,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 from pathlib import Path
 import re
+import time
 
 SDK = Path(os.environ.get("ANDROID_HOME", os.environ.get("ANDROID_SDK_ROOT", str(Path.home() / "AppData/Local/Android/Sdk"))))
 ADB = SDK / "platform-tools/adb.exe"
@@ -19,14 +20,14 @@ status = tk.StringVar(value="Android SDKを設定してください")
 preview = tk.Label(root)
 photo = None
 
-def run(args):
-    return subprocess.check_output([str(x) for x in args], timeout=20, stderr=subprocess.STDOUT)
+def run(args, timeout=20):
+    return subprocess.check_output([str(x) for x in args], timeout=timeout, stderr=subprocess.STDOUT)
 
-def adb(*args):
+def adb(*args, timeout=20):
     s = serial.get()
     if not re.fullmatch(r"emulator-\d+", s):
         raise ValueError("エミュレーターを選択してください")
-    return run([ADB, "-s", s, *args])
+    return run([ADB, "-s", s, *args], timeout=timeout)
 
 def safe(fn):
     def call():
@@ -56,7 +57,23 @@ def start():
     status.set("起動中。起動後に接続更新してください")
 
 def install_apps():
-    installed = set(adb("shell", "pm", "list", "packages").decode().splitlines())
+    for attempt in range(3):
+        try:
+            boot = adb("shell", "getprop", "sys.boot_completed", timeout=10).decode().strip()
+            if boot != "1":
+                status.set("Android起動完了待ち。起動後に接続更新してください")
+                return
+            installed = set(adb("shell", "pm", "list", "packages", timeout=45).decode().splitlines())
+            if not any(line.startswith("package:") for line in installed):
+                raise ValueError("Package manager not ready")
+            break
+        except (subprocess.TimeoutExpired, subprocess.CalledProcessError, ValueError):
+            if attempt == 2:
+                status.set("ADB応答なし：接続更新またはエミュレーター再起動を試してください")
+                return
+            status.set("パッケージ取得再試行 "+str(attempt+1)+"/2")
+            root.update_idletasks()
+            time.sleep(2)
     missing = [(name, pkg) for name, pkg in APPS.items() if "package:"+pkg not in installed]
     if not missing:
         status.set("LINE・X・TOMO インストール済み")
