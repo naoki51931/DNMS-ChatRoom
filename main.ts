@@ -433,7 +433,35 @@ if(location.hostname==='127.0.0.1'){
  if(xml.querySelector('parsererror')||!nodes.some(n=>app==='jp.naver.line.android'?n.getAttribute('resource-id')===titleId.value&&n.getAttribute('text')===room:n.getAttribute('class')==='android.widget.ImageView'&&n.getAttribute('content-desc')===room))throw Error('会話が一致しません');
  let options:{replyMode?:string;replyTarget?:string}={};
  if(manualReply){
- const visible=app==='jp.naver.line.android'?nodes.filter(n=>n.getAttribute('resource-id')===app+':id/chat_ui_row_swipeable_framelayout').flatMap(row=>{const children=Array.from(row.querySelectorAll('node'));const body=[...new Set(children.filter(n=>/message_text|message_body|row_text/i.test(n.getAttribute('resource-id')??'')&&n.getAttribute('text')).map(n=>n.getAttribute('text')!))].join('\n');return body?[JSON.stringify({sender:lineSpeaker(children),body})]:[];}):nodes.filter(n=>n.getAttribute('package')===app&&n.getAttribute('class')==='android.view.View').map(n=>n.getAttribute('content-desc')||'').filter(v=>/^[^\n]+\n[\s\S]+\n\d{1,2}:\d{2}$/.test(v)&&!/^\d{1,2}:\d{2}\n/.test(v));
+ const getVisible=(nodes:Element[])=>app==='jp.naver.line.android'?nodes.filter(n=>n.getAttribute('resource-id')===app+':id/chat_ui_row_swipeable_framelayout').flatMap(row=>{const children=Array.from(row.querySelectorAll('node'));const body=[...new Set(children.filter(n=>/message_text|message_body|row_text/i.test(n.getAttribute('resource-id')??'')&&n.getAttribute('text')).map(n=>n.getAttribute('text')!))].join('\n');return body?[JSON.stringify({sender:lineSpeaker(children),body})]:[];}):nodes.filter(n=>n.getAttribute('package')===app&&n.getAttribute('class')==='android.view.View').map(n=>n.getAttribute('content-desc')||'').filter(v=>/^[^\n]+\n[\s\S]+\n\d{1,2}:\d{2}$/.test(v)&&!/^\d{1,2}:\d{2}\n/.test(v));
+ let visible=getVisible(nodes);
+ if(app==='com.cdcraft.tomo.app'){
+ const normalize=(v:string)=>v.normalize('NFKC').replace(/[\s「」『』]/g,'');
+ const body=(v:string)=>v.split('\n').slice(1,-1).join('\n');
+ const phrase=command.match(/(?:画面の|コメントの)?[「『]?(.+?)[」』]?(?:って|という|といった)(?:いう)?コメントに(?:引用)?返信/)?.[1]?.replace(/^.*(?:画面の|コメントの)/,'').trim();
+ const query=phrase?normalize(phrase):'';
+ const match=(v:string)=>query?normalize(body(v))===query:normalize(body(v)).length>0&&normalize(command).includes(normalize(body(v)));
+ if(query&&!visible.some(match)){
+ for(let step=0;step<20;step++){
+ if(target.value.trim()!==room||pkg.value!==app)throw Error('操作対象変更');
+ const scroll=nodes.filter(n=>n.getAttribute('class')==='android.widget.ScrollView').map(n=>(n.getAttribute('bounds')||'').match(/\d+/g)?.map(Number)).filter((v):v is number[]=>!!v&&v.length===4&&v[2]-v[0]>100&&v[3]-v[1]>200).sort((a,b)=>(b[2]-b[0])*(b[3]-b[1])-(a[2]-a[0])*(a[3]-a[1]))[0];
+ if(!scroll)throw Error('TOMOスクロール領域が見つかりません');
+ status.textContent='過去コメント検索 '+(step+1)+'/20';
+ const previous=JSON.stringify(visible);
+ const swipe=await fetch('/__dnms/android/history-swipe',{method:'POST',headers:{'X-DNMS-Screen':'1','Content-Type':'application/json'},body:JSON.stringify({bounds:scroll,direction:'older'}),signal:AbortSignal.timeout(15000)});
+ if(!swipe.ok)throw Error('スクロール失敗');
+ await new Promise(r=>setTimeout(r,1200));
+ const read=await fetch('/__dnms/android/text',{method:'POST',headers:{'X-DNMS-Screen':'1'},signal:AbortSignal.timeout(65000)});
+ if(!read.ok)throw Error('画面取得失敗');
+ const doc=new DOMParser().parseFromString(await read.text(),'application/xml');
+ const fresh=Array.from(doc.querySelectorAll('node')).filter(n=>n.getAttribute('package')===app);
+ if(doc.querySelector('parsererror')||!fresh.some(n=>n.getAttribute('class')==='android.widget.ImageView'&&n.getAttribute('content-desc')===room))throw Error('会話が変化しました');
+ nodes.splice(0,nodes.length,...fresh);conversationContext(nodes,app);visible=getVisible(nodes);
+ if(visible.some(match)||JSON.stringify(visible)===previous)break;
+ }
+ }
+ if(query){const matches=visible.filter(match);if(!matches.length)throw Error('指定コメントが見つかりません：'+phrase);visible=matches;}
+ }
  const choices=[...new Set(visible)];
  if(!choices.length)throw Error('画面内に返信可能なコメントがありません');
  status.textContent='会話履歴と返信指示をLLMで照合中';
