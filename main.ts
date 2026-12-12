@@ -187,10 +187,14 @@ const parseExternalPost=(raw:string)=>{
 let externalParsedOverride:ReturnType<typeof parseExternalPost>|undefined;
 let externalReplay=false;
 let externalParsing=false;
+let defaultAndroidCommandApp='';
 if(location.hostname==='127.0.0.1'){
  window.addEventListener('submit',e=>{
   if(e.target!==el('form')||externalReplay)return;
-  const field=el<HTMLInputElement>('message'),request=field.value.trim();
+  const field=el<HTMLInputElement>('message'),originalRequest=field.value.trim();
+  const explicit=/(?:\b(?:LINE|TOMO|Twitter|X)\b|ライン|とも|トモ|ツイッター|エックス)/i.test(originalRequest);
+  const implicit=!explicit&&!!defaultAndroidCommandApp&&/(?:して|やって|話して|返して|言って|送って|書いて|答えて|伝えて|見て|押して|読んで|調べて|考えて|作って)(?:ください|ね|よ)?[。！!？?\s]*$/.test(originalRequest)&&!/(?:しないで|送らないで|返信しない|禁止|するな)/.test(originalRequest);
+  const request=implicit?(defaultAndroidCommandApp==='jp.naver.line.android'?'LINEで、':'TOMOで、')+originalRequest:originalRequest;
   if(!/(?:\b(?:LINE|TOMO|Twitter|X)\b|ライン|とも|トモ|ツイッター|エックス)/i.test(request))return;
   e.preventDefault();e.stopImmediatePropagation();
   if(externalParsing||routerBusy){alert('AI処理の終了を待ってください');return;}
@@ -217,7 +221,7 @@ if(location.hostname==='127.0.0.1'){
    const keyword=obj.app==='LINE'?/\bLINE\b|ライン/i:obj.app==='TOMO'?/\bTOMO\b|とも|トモ/i:/\b(?:X|Twitter)\b|ツイッター|エックス/i;
    if(!keyword.test(request)||(['literal','generate'].includes(obj.mode)&&!obj.text.trim()))throw Error('投稿先または本文が不正です');
    if(obj.mode==='literal'&&!request.includes(obj.text.trim()))throw Error('直接送信本文が元の指示にありません');
-   if(field.value.trim()!==request)throw Error('入力が変更されたため中止しました');
+   if(field.value.trim()!==originalRequest|| (implicit&&defaultAndroidCommandApp!==app))throw Error('入力または操作対象が変更されたため中止しました');
    externalParsedOverride={app,body:obj.mode==='literal'?obj.text.trim():'',reply:obj.mode==='reply',instruction:obj.mode==='generate'?obj.text.trim():''};
    routerBusy=false;externalReplay=true;try{el('form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));}finally{externalReplay=false;externalParsedOverride=undefined;}
   }catch(err){routerBusy=false;alert('LLM構文解析：'+String(err));}finally{externalParsing=false;}})();
@@ -281,7 +285,7 @@ if(location.hostname==='127.0.0.1'){
  fields.forEach(f=>f.addEventListener('change',()=>{persist();autoSend.checked=false;autoSend.onchange?.(new Event('change'));}));
  const originalDetect=detect.onclick;detect.onclick=async e=>{if(androidBusy){status.textContent='Android操作中';return;}androidBusy=true;try{await originalDetect?.call(detect,e);persist();}finally{androidBusy=false;}};
  const activate=document.createElement('button');activate.type='button';activate.textContent=appName+' を操作対象にする';setup.prepend(activate);
- activate.onclick=()=>{if(androidBusy){status.textContent='Android操作中';return;}selectOperationLog(appId);status.textContent=appName+' を操作対象に設定しました';};
+ activate.onclick=()=>{if(androidBusy){status.textContent='Android操作中';return;}defaultAndroidCommandApp=['jp.naver.line.android','com.cdcraft.tomo.app'].includes(appId)?appId:'';selectOperationLog(appId);status.textContent=appName+' を操作対象に設定しました';};
  
  let busy=false,last='',generation=0;
  const boot=document.createElement('input');boot.type='checkbox';const bootLabel=document.createElement('label');bootLabel.append(boot,' 起動時に未返信を確認して自動返信（'+appName+'）');if(appId!=='com.twitter.android')permission.append(bootLabel);
