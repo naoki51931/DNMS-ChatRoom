@@ -438,7 +438,7 @@ if(location.hostname==='127.0.0.1'){
  if(app==='com.cdcraft.tomo.app'){
  const normalize=(v:string)=>v.normalize('NFKC').replace(/[\s「」『』]/g,'');
  const body=(v:string)=>v.split('\n').slice(1,-1).join('\n');
- const phrase=command.match(/(?:画面の|コメントの)?[「『]?(.+?)[」』]?(?:って|という|といった)(?:いう)?コメントに(?:引用)?返信/)?.[1]?.replace(/^.*(?:画面の|コメントの)/,'').trim();
+ const phrase=command.replace(/^\s*(?:TOMO|とも|トモ)(?:の画面で|の画面の|で|にて|の)\s*[、,。:：]?\s*/i,'').match(/(?:画面の|コメントの)?[「『]?(.+?)[」』]?(?:って|という|といった)(?:いう)?コメントに(?:引用)?返信/)?.[1]?.replace(/^.*(?:画面の|コメントの)/,'').trim();
  const query=phrase?normalize(phrase):'';
  const match=(v:string)=>query?normalize(body(v))===query:normalize(body(v)).length>0&&normalize(command).includes(normalize(body(v)));
  if(query&&!visible.some(match)){
