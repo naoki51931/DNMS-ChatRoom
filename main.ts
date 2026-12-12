@@ -198,8 +198,20 @@ if(location.hostname==='127.0.0.1'){
   const id=selected||1,n=actors[id-1];if(!n)return;
   externalParsing=true;routerBusy=true;
   void (async()=>{try{
-   const answer=await routerReply('あなたは操作命令の構文解析器です。利用者入力を解析し、JSONのみ返してください。形式: {"app":"LINE|TOMO|X|none","mode":"literal|generate|reply|draft|none","text":""}。直接指定された発言はliteral、自己紹介・挨拶を考える・説明など文章作成指示はgenerate（textには生成指示）、受信への返信はreply、本文なしのX投稿はdraft。質問・否定・複数送信先・曖昧な操作はnone。例: LINEで自己紹介して→{"app":"LINE","mode":"generate","text":"自己紹介して"}。LINEでこんにちはと言って→{"app":"LINE","mode":"literal","text":"こんにちは"}。入力：'+JSON.stringify(request),[],id,{},level(id),{common:'JSON構文解析のみ',description:''},[]);
-   const obj=JSON.parse((answer??'').trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''));
+   let obj:{app:string;mode:string;text:string}|undefined;
+   const ordinary=request.match(/^\s*(LINE|ライン|TOMO|とも|トモ)(?:の画面)?で[\s、,]*(普通に話して|普通に会話して|自然に話して)(?:ください|ね)?[。！!]*$/i);
+   if(ordinary){obj={app:/^(LINE|ライン)$/i.test(ordinary[1])?'LINE':'TOMO',mode:'generate',text:ordinary[2]};}
+   else {
+    for(let attempt=0;attempt<3;attempt++){
+     try{
+      const answer=await routerReply('あなたは操作命令の構文解析器です。利用者入力を解析し、JSONのみ返してください。形式: {"app":"LINE|TOMO|X|none","mode":"literal|generate|reply|draft|none","text":""}。直接指定された発言はliteral、自己紹介・挨拶を考える・説明など文章作成指示はgenerate（textには生成指示）、受信への返信はreply、本文なしのX投稿はdraft。質問・否定・複数送信先・曖昧な操作はnone。例: LINEで自己紹介して→{"app":"LINE","mode":"generate","text":"自己紹介して"}。LINEでこんにちはと言って→{"app":"LINE","mode":"literal","text":"こんにちは"}。通常会話の指示（普通に話して等）はgenerate。会話本文を返さずJSONだけ返す。入力：'+JSON.stringify(request),[],id,{},level(id),{common:'JSON構文解析のみ',description:''},[]);
+      const parsed=JSON.parse((answer??'').trim().replace(/^\x60\x60\x60(?:json)?\s*/i,'').replace(/\s*\x60\x60\x60$/,''));
+      if(!parsed||typeof parsed.app!=='string'||typeof parsed.mode!=='string'||typeof parsed.text!=='string')throw Error('JSON形式不正');
+      obj=parsed;break;
+     }catch(err){if(attempt===2)throw Error('操作命令をJSONとして解析できません（3回試行）。送信していません。');}
+    }
+   }
+   if(!obj)throw Error('操作命令を解析できません');
    const apps:Record<string,string>={LINE:'jp.naver.line.android',TOMO:'com.cdcraft.tomo.app',X:'com.twitter.android'};
    const app=apps[obj.app];if(!app||!['literal','generate','reply','draft'].includes(obj.mode)||typeof obj.text!=='string')throw Error('投稿命令を一意に解析できません');
    const keyword=obj.app==='LINE'?/\bLINE\b|ライン/i:obj.app==='TOMO'?/\bTOMO\b|とも|トモ/i:/\b(?:X|Twitter)\b|ツイッター|エックス/i;
