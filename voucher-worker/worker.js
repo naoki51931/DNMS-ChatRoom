@@ -1,4 +1,6 @@
 export default {async fetch(req,env){
+ const route=new URL(req.url).pathname;
+ if(['/auth/start','/auth/callback','/auth/poll','/notifications'].includes(route))return env.VOUCHERS.get(env.VOUCHERS.idFromName('notifications')).fetch(req);
  const origin=req.headers.get('Origin');
  if(origin!==env.ALLOWED_ORIGIN)return new Response('Forbidden',{status:403});
  const headers={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Headers':'Content-Type, Authorization','Access-Control-Allow-Methods':'POST, OPTIONS','Cache-Control':'no-store','Content-Type':'application/json'};
@@ -16,6 +18,7 @@ export class VoucherStore{
  async fetch(req){
  const json=(v,status=200)=>Response.json(v,{status});
  const path=new URL(req.url).pathname;
+ if(['/auth/start','/auth/callback','/auth/poll','/notifications'].includes(path))return notification(req,this.ctx.storage,this.env);
  if(path==='/issue'||path==='/test-issue'){
  const test=path==='/test-issue',expiresIn=test?300:86400;const code='free-ticket-'+crypto.randomUUID();await this.ctx.storage.put('voucher:'+code,{expires:Date.now()+expiresIn*1000,test});return json({code,expiresIn});
  }
@@ -33,4 +36,32 @@ export class VoucherStore{
  const response=await fetch('https://openrouter.ai/api/v1/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+this.env.OPENROUTER_KEY,'Content-Type':'application/json'},body:JSON.stringify({model,messages:d.messages,max_tokens:1024})});
  return new Response(await response.text(),{status:response.status,headers:{'Content-Type':'application/json'}});
  }
+}
+
+const random=()=>crypto.randomUUID()+crypto.randomUUID();
+const digest=async v=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v))),b=>b.toString(16).padStart(2,'0')).join('');
+async function notification(req,store,env){
+ const u=new URL(req.url),path=u.pathname,now=Date.now(),bearer=req.headers.get('Authorization')?.replace(/^Bearer /,'')||'';
+ const json=(v,status=200)=>Response.json(v,{status,headers:{'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});
+ const redirect='https://dnms-voucher.nagineco.workers.dev/auth/callback';
+ try{
+ if(path==='/notifications'&&req.method==='POST'){
+ if(!env.DNMS_NOTIFICATION_INGEST_TOKEN||await digest(bearer)!==await digest(env.DNMS_NOTIFICATION_INGEST_TOKEN))return json({},403);
+ const raw=await req.text();if(raw.length>20000)return json({},413);const d=JSON.parse(raw);
+ if(!d.id||typeof d.title!=='string'||typeof d.text!=='string')return json({},400);
+ await store.transaction(async tx=>{const rows=await tx.get('rows')||[];if(!rows.some(r=>r.id===d.id)){rows.unshift({id:String(d.id),title:d.title,at:new Date().toISOString(),text:d.text,url:String(d.url||'')});await tx.put('rows',rows.slice(0,200));}});return json({ok:true});}
+ if(!env.DNMS_GOOGLE_CLIENT_ID||!env.DNMS_GOOGLE_CLIENT_SECRET||!env.DNMS_GOOGLE_ALLOWED_EMAIL)return json({error:'Google OAuth not configured'},503);
+ if(path==='/auth/start'&&req.method==='POST'){
+ const state=random(),poll=random(),verifier=random();const bytes=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier)));const challenge=btoa(String.fromCharCode(...bytes)).replace(/=/g,'').replace(/\+/g,'-').replace(/\//g,'_');
+ await store.put('state:'+state,{poll,verifier,expires:now+600000});await store.put('poll:'+await digest(poll),{state,expires:now+600000});
+ const auth=new URL('https://accounts.google.com/o/oauth2/v2/auth');auth.search=new URLSearchParams({client_id:env.DNMS_GOOGLE_CLIENT_ID,redirect_uri:redirect,response_type:'code',scope:'openid email',state,code_challenge:challenge,code_challenge_method:'S256',prompt:'select_account'});return json({url:auth.href,poll});}
+ if(path==='/auth/callback'&&req.method==='GET'){
+ const key='state:'+u.searchParams.get('state');const p=await store.transaction(async tx=>{const p=await tx.get(key);await tx.delete(key);return p;});if(!p||p.expires<now||!u.searchParams.get('code'))return json({},400);
+ const t=await fetch('https://oauth2.googleapis.com/token',{method:'POST',body:new URLSearchParams({client_id:env.DNMS_GOOGLE_CLIENT_ID,client_secret:env.DNMS_GOOGLE_CLIENT_SECRET,code:u.searchParams.get('code'),redirect_uri:redirect,grant_type:'authorization_code',code_verifier:p.verifier})});if(!t.ok)return json({},403);
+ const info=await fetch('https://openidconnect.googleapis.com/v1/userinfo',{headers:{Authorization:'Bearer '+(await t.json()).access_token}});if(!info.ok)return json({},403);const user=await info.json();if(user.email_verified!==true||String(user.email).toLowerCase()!==env.DNMS_GOOGLE_ALLOWED_EMAIL.toLowerCase())return json({},403);
+ const token=random();await store.put('session:'+await digest(token),now+86400000);await store.put('poll:'+await digest(p.poll),{token,expires:p.expires});return new Response('ログイン完了。アプリに戻ってください。',{headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}});}
+ if(path==='/auth/poll'&&req.method==='POST'){const key='poll:'+await digest(bearer);return store.transaction(async tx=>{const p=await tx.get(key);if(!p||p.expires<now)return json({},401);if(!p.token)return json({},202);await tx.delete(key);return json({token:p.token});});}
+ if(path==='/notifications'&&req.method==='GET'){const expiry=await store.get('session:'+await digest(bearer));if(!expiry||expiry<now)return json({},401);return json(await store.get('rows')||[]);}
+ return json({},405);
+ }catch{return json({error:'server error'},500);}
 }
