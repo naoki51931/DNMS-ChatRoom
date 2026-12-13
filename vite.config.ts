@@ -14,6 +14,25 @@ export default defineConfig({plugins:[{name:'dnms-android-screen',configureServe
  res.setHeader('Content-Type','application/json');res.setHeader('Cache-Control','no-store');res.end(result);
  }catch(e){res.statusCode=503;res.end(String(e));}
  });
+ let xContext:{id:string;url:string;author:string;body:string;frames:string[];at:number}|undefined;
+ server.middlewares.use('/__dnms/x/context',async(req,res)=>{
+ const host=req.headers.host??'',origin=req.headers.origin??'';
+ if(!/^127\.0\.0\.1:\d+$/.test(host)){res.statusCode=403;res.end();return;}
+ res.setHeader('Cache-Control','no-store');
+ if(req.method==='GET'&&origin!==''&&origin!=='http://'+host){res.statusCode=403;res.end();return;}
+ if(req.method==='GET'&&req.headers['x-dnms-screen']==='1'){
+ if(!xContext||Date.now()-xContext.at>300000){res.statusCode=404;res.end('X拡張機能で投稿を取得してください');return;}
+ res.setHeader('Content-Type','application/json');res.end(JSON.stringify(xContext));return;}
+ if(!/^chrome-extension:\/\/[a-p]{32}$/.test(origin)){res.statusCode=403;res.end();return;}
+ res.setHeader('Access-Control-Allow-Origin',origin);res.setHeader('Access-Control-Allow-Methods','POST, OPTIONS');res.setHeader('Access-Control-Allow-Headers','Content-Type');
+ if(req.method==='OPTIONS'){res.statusCode=204;res.end();return;}
+ if(req.method!=='POST'){res.statusCode=405;res.end();return;}
+ try{let raw='';for await(const chunk of req){raw+=chunk;if(raw.length>12*1024*1024)throw Error('画像サイズ超過');}
+ const d=JSON.parse(raw),u=new URL(d.url);
+ if(u.origin!=='https://x.com'||!/^\d+$/.test(d.id)||u.pathname.match(/\/status\/(\d+)/)?.[1]!==d.id||typeof d.author!=='string'||typeof d.body!=='string'||!d.body.trim()||!Array.isArray(d.frames)||d.frames.length!==3||!d.frames.every((f:unknown)=>typeof f==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(f)))throw Error('投稿情報が不正です');
+ xContext={id:d.id,url:u.href,author:d.author.slice(0,500),body:d.body.slice(0,10000),frames:d.frames,at:Date.now()};
+ res.end('OK');}catch(e){res.statusCode=400;res.end(String(e));}
+ });
  let xBusy=false;
  server.middlewares.use('/__dnms/x/browser',async(req,res)=>{
  const host=req.headers.host??'';
@@ -30,9 +49,9 @@ export default defineConfig({plugins:[{name:'dnms-android-screen',configureServe
  }else{
  const child=spawn(process.execPath,args,{stdio:['ignore','pipe','pipe']});
  let responded=false;const finish=(code:number,msg:string)=>{if(responded)return;responded=true;res.statusCode=code;res.setHeader('Content-Type','application/json');res.end(JSON.stringify({message:msg}));};
- child.stdout.on('data',()=>finish(200,'専用ブラウザで操作してください。完了後閉じてください'));
+ let output='';child.stdout.on('data',chunk=>{output+=String(chunk);});
  child.stderr.on('data',chunk=>finish(503,String(chunk).slice(0,500)));
- child.on('error',e=>{xBusy=false;finish(503,e.message);});child.on('close',()=>{xBusy=false;finish(503,'ブラウザ終了');});
+ child.on('error',e=>{xBusy=false;finish(503,e.message);});child.on('close',code=>{xBusy=false;try{if(code===0){finish(200,JSON.parse(output).message);return;}}catch{}finish(503,'X操作失敗');});
  }
  }catch(e){xBusy=false;res.statusCode=503;res.end(String(e));}
  });
