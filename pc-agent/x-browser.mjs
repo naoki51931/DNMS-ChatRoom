@@ -31,10 +31,10 @@ if(token&&['post','reply'].includes(d.action)){
 }
 // Open the user's ordinary Chrome session, without automation or a separate profile.
 const id=String(d.id||'');
-if(['reply','repost'].includes(d.action)&&!/^\d+$/.test(id))throw Error('Invalid post ID');
+if(['reply','reply-compose','repost'].includes(d.action)&&!/^\d+$/.test(id))throw Error('Invalid post ID');
 const text=String(d.text||'').slice(0,280);
 if(d.action==='history')throw Error('通常Chromeモードでは履歴の自動取得はできません。Xの過去ポストを履歴欄に貼り付けてください。');
-const urls={login:'https://x.com/home',post:'https://x.com/intent/tweet?text='+encodeURIComponent(text),reply:'https://x.com/intent/tweet?in_reply_to='+id+'&text='+encodeURIComponent(text),repost:'https://x.com/intent/retweet?tweet_id='+id,dm:'https://x.com/messages'};
+const urls={login:'https://x.com/home',post:'https://x.com/intent/tweet?text='+encodeURIComponent(text),reply:'https://x.com/intent/tweet?in_reply_to='+id+'&text='+encodeURIComponent(text),'reply-compose':'https://x.com/intent/tweet?in_reply_to='+id+'&text='+encodeURIComponent(text),repost:'https://x.com/intent/retweet?tweet_id='+id,dm:'https://x.com/messages'};
 if(!Object.hasOwn(urls,d.action))throw Error('Invalid action');
 const candidates=[process.env.DNMS_CHROME_PATH,...[process.env.PROGRAMFILES,process.env['PROGRAMFILES(X86)'],process.env.LOCALAPPDATA].filter(Boolean).map(p=>join(p,'Google','Chrome','Application','chrome.exe'))].filter(Boolean);
 const chrome=candidates.find(p=>existsSync(p));
