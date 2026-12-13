@@ -2,7 +2,12 @@ import {chromium} from 'playwright';
 import {join} from 'node:path';
 import {homedir} from 'node:os';
 const d=JSON.parse(process.argv[2]);
-const ctx=await chromium.launchPersistentContext(join(process.env.LOCALAPPDATA||homedir(),'DNMS','x-nao7w5zz'),{headless:false,acceptDownloads:false});
+// Use the installed Chromium version rather than a stale hard-coded UA.
+const probe=await chromium.launch({headless:true});
+let version;
+try{version=probe.version().split('.')[0];}finally{await probe.close();}
+const userAgent=process.env.DNMS_X_USER_AGENT?.trim()||`Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${version}.0.0.0 Safari/537.36`;
+const ctx=await chromium.launchPersistentContext(join(process.env.LOCALAPPDATA||homedir(),'DNMS','x-nao7w5zz'),{headless:false,acceptDownloads:false,userAgent});
 try{
  const page=ctx.pages()[0]||await ctx.newPage();
  await page.goto('https://x.com/home',{waitUntil:'domcontentloaded',timeout:30000});
