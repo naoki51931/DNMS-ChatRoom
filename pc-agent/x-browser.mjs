@@ -12,6 +12,22 @@ if(stopped&&Date.now()<stopped.until&&d.action!=='login')throw Error('ログイ�
 if(stopped&&Date.now()<stopped.until)throw Error('ログイン再試行を停止中。'+new Date(stopped.until).toLocaleString('ja-JP')+' 以降に手動で確認してください。');
 const stopLogin=async(reason)=>{await writeFile(lock,JSON.stringify({reason,until:Date.now()+3600000}));};
 const token=process.env.DNMS_X_ACCESS_TOKEN?.trim();
+if(token&&d.action==='dm'&&d.text&&d.id){
+ const conversation=String(d.id);
+ if(!/^\d+-\d+$/.test(conversation))throw Error('DM会話IDが必要です');
+ const headers={Authorization:'Bearer '+token,'Content-Type':'application/json'};
+ const me=await fetch('https://api.x.com/2/users/me',{headers,signal:AbortSignal.timeout(15000)});
+ if(!me.ok)throw Error('X認証失敗');
+ const user=await me.json();
+ if(user.data?.username?.toLowerCase()!=='nao7w5zz'||!conversation.split('-').includes(String(user.data.id)))throw Error('DMアカウント不一致');
+ const text=String(d.text).trim();if(!text||text.length>10000)throw Error('DM本文不正');
+ const res=await fetch('https://api.x.com/2/dm_conversations/'+conversation+'/messages',{method:'POST',headers,body:JSON.stringify({text}),signal:AbortSignal.timeout(20000)});
+ if(!res.ok)throw Error('DM送信失敗 HTTP '+res.status+'。再送前に確認してください');
+ const result=await res.json();const event=String(result.data?.dm_event_id||'');if(!/^\d+$/.test(event))throw Error('DM送信ID未確認。再送しないでください');
+ const notice={id:'dm-'+event,title:'X DM返信完了',at:new Date().toISOString(),text,url:'https://x.com/messages/'+conversation};
+ try{const {appendFile}=await import('node:fs/promises');await appendFile(join(profile,'..','notifications.jsonl'),JSON.stringify(notice)+'\n');if(process.env.DNMS_NOTIFICATION_INGEST_TOKEN){const n=await fetch('https://dnms-voucher.nagineco.workers.dev/notifications',{method:'POST',headers:{Authorization:'Bearer '+process.env.DNMS_NOTIFICATION_INGEST_TOKEN,'Content-Type':'application/json'},body:JSON.stringify(notice),signal:AbortSignal.timeout(10000)});if(!n.ok)throw Error('notification failed');}else throw Error('notification token missing');}catch{console.log(JSON.stringify({message:'X DM送信完了（通知転送失敗）'}));process.exit(0);}
+ console.log(JSON.stringify({message:'X DM送信完了'}));process.exit(0);
+}
 if(token&&['post','reply'].includes(d.action)){
  const id=String(d.id||'');
  if(d.action==='reply'&&!/^\d+$/.test(id))throw Error('Invalid post ID');
