@@ -41,7 +41,7 @@ export default defineConfig({plugins:[{name:'dnms-android-screen',configureServe
  xBusy=true;
  try{
  let raw='';for await(const chunk of req){raw+=chunk;if(raw.length>4096)throw Error('Request too large');}
- const d=JSON.parse(raw);if(!['login','history','post','reply','repost','dm'].includes(d.action))throw Error('Invalid action');
+ const d=JSON.parse(raw);if(!['login','history','post','reply','reply-compose','repost','dm'].includes(d.action))throw Error('Invalid action');
  const args=[join(process.cwd(),'pc-agent','x-browser.mjs'),JSON.stringify(d)];
  if(d.action==='history'){
  const result=await new Promise<string>((resolve,reject)=>execFile(process.execPath,args,{timeout:65000,maxBuffer:1024*1024},(e,out,err)=>e?reject(Error(err.slice(0,500)||e.message)):resolve(out)));
