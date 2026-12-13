@@ -1,4 +1,5 @@
-import {chromium} from 'playwright';
+import {spawn} from 'node:child_process';
+import {existsSync} from 'node:fs';
 import {join} from 'node:path';
 import {homedir} from 'node:os';
 const d=JSON.parse(process.argv[2]);
@@ -7,7 +8,7 @@ const {mkdir,readFile,writeFile,unlink}=await import('node:fs/promises');
 await mkdir(profile,{recursive:true});
 const lock=join(profile,'dnms-login-stop.json');
 const stopped=await readFile(lock,'utf8').then(JSON.parse).catch(()=>null);
-if(stopped&&d.action!=='login')throw Error('ログイン制限・未認証により停止中。制限解除後に手動ログインしてください。');
+if(stopped&&Date.now()<stopped.until&&d.action!=='login')throw Error('ログイン制限・未認証により停止中。制限解除後に手動ログインしてください。');
 if(stopped&&Date.now()<stopped.until)throw Error('ログイン再試行を停止中。'+new Date(stopped.until).toLocaleString('ja-JP')+' 以降に手動で確認してください。');
 const stopLogin=async(reason)=>{await writeFile(lock,JSON.stringify({reason,until:Date.now()+3600000}));};
 const token=process.env.DNMS_X_ACCESS_TOKEN?.trim();
@@ -28,40 +29,15 @@ if(token&&['post','reply'].includes(d.action)){
  // Permission/payment errors are not retried automatically; open manual composer only.
  }else if(![402,403].includes(me.status))throw Error('X API確認失敗 HTTP '+me.status);
 }
-const ctx=await chromium.launchPersistentContext(profile,{channel:'chrome',headless:false,acceptDownloads:false});
-let blocked=false;
-const inspect=async(page)=>{
- try{const url=page.url();const body=await page.locator('body').innerText({timeout:2000});
- if(/accounts\\.google\\.com.*(?:rejected|denied)/i.test(url)||/ログインを一時的に制限|安全でない可能性|temporarily restricted|couldn.t sign you in|too many login attempts/i.test(body)){
- if(!blocked){blocked=true;await stopLogin('ブラウザ認証拒否');console.log(JSON.stringify({message:'ログイン制限検出。自動処理を停止しました。'}));await ctx.close();}
- }}catch{}
-};
-const timer=setInterval(()=>{for(const p of ctx.pages())void inspect(p);},1500);
-try{
- const page=ctx.pages()[0]||await ctx.newPage();
- await page.goto('https://x.com/home',{waitUntil:'domcontentloaded',timeout:30000});
- const account=page.locator('[data-testid="SideNav_AccountSwitcher_Button"]');
- if(d.action==='login'){
- console.log(JSON.stringify({message:'専用ブラウザでログインし、完了後にウィンドウを閉じてください'}));
- await new Promise(resolve=>ctx.on('close',resolve));
- if(!blocked)await unlink(lock).catch(()=>{});
- }else{
- try{await account.waitFor({timeout:15000});}catch{await stopLogin('未認証');throw Error('未ログインのため停止。手動ログインしてください。');}
- if(!/(^|\s)@nao7w5zz(\s|$)/i.test(await account.innerText()))throw Error('ログイン中のアカウントが @nao7w5zz と確認できません');
- if(d.action==='history'){
- await page.goto('https://x.com/nao7w5zz',{waitUntil:'domcontentloaded'});
- await page.locator('[data-testid="tweetText"]').first().waitFor({timeout:15000});
- const seen=new Set();
- for(let i=0;i<8;i++){for(const t of await page.locator('article[data-testid="tweet"]').evaluateAll(articles=>articles.map(a=>{const author=a.querySelector('[data-testid="User-Name"]')?.innerText||'不明';const body=a.querySelector('[data-testid="tweetText"]')?.innerText||'';const time=a.querySelector('time')?.getAttribute('datetime')||'';const url=a.querySelector('a:has(time)')?.getAttribute('href')||'';return body?JSON.stringify({author,time,url,body}):'';}).filter(Boolean)))seen.add(t);if([...seen].join('\n').length>=10000)break;await page.mouse.wheel(0,700);await page.waitForTimeout(650);}
- console.log(JSON.stringify({text:[...seen].join('\n').slice(0,10000)}));
- }else{
- const id=String(d.id||'');if(['reply','repost'].includes(d.action)&&!/^\d+$/.test(id))throw Error('Invalid post ID');
- const text=String(d.text||'').slice(0,280);
- const urls={post:'https://x.com/intent/tweet?text='+encodeURIComponent(text),reply:'https://x.com/intent/tweet?in_reply_to='+id+'&text='+encodeURIComponent(text),repost:'https://x.com/intent/retweet?tweet_id='+id,dm:'https://x.com/messages'};
- if(!Object.hasOwn(urls,d.action))throw Error('Invalid action');
- await page.goto(urls[d.action],{waitUntil:'domcontentloaded'});
- console.log(JSON.stringify({message:'専用ブラウザで内容・宛先を確認し、送信してください。完了後ウィンドウを閉じてください'}));
- await new Promise(resolve=>ctx.on('close',resolve));
- }
- }
-}finally{clearInterval(timer);await ctx.close().catch(()=>{});}
+// Open the user's ordinary Chrome session, without automation or a separate profile.
+const id=String(d.id||'');
+if(['reply','repost'].includes(d.action)&&!/^\d+$/.test(id))throw Error('Invalid post ID');
+const text=String(d.text||'').slice(0,280);
+if(d.action==='history')throw Error('通常Chromeモードでは履歴の自動取得はできません。Xの過去ポストを履歴欄に貼り付けてください。');
+const urls={login:'https://x.com/home',post:'https://x.com/intent/tweet?text='+encodeURIComponent(text),reply:'https://x.com/intent/tweet?in_reply_to='+id+'&text='+encodeURIComponent(text),repost:'https://x.com/intent/retweet?tweet_id='+id,dm:'https://x.com/messages'};
+if(!Object.hasOwn(urls,d.action))throw Error('Invalid action');
+const candidates=[process.env.DNMS_CHROME_PATH,...[process.env.PROGRAMFILES,process.env['PROGRAMFILES(X86)'],process.env.LOCALAPPDATA].filter(Boolean).map(p=>join(p,'Google','Chrome','Application','chrome.exe'))].filter(Boolean);
+const chrome=candidates.find(p=>existsSync(p));
+if(!chrome)throw Error('通常版Chromeが見つかりません。DNMS_CHROME_PATHを設定してください。');
+await new Promise((resolve,reject)=>{const child=spawn(chrome,[urls[d.action]],{detached:true,stdio:'ignore'});child.once('error',reject);child.once('spawn',()=>{child.unref();resolve();});});
+console.log(JSON.stringify({message:'通常版Chromeを開きました。@nao7w5zz と内容・宛先を確認し、手動で操作してください。ログイン制限時は再試行しないでください。'}));
