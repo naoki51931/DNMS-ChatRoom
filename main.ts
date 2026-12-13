@@ -607,8 +607,10 @@ if(location.hostname==='127.0.0.1'){
  if(!answer?.trim())throw Error('AI応答なし');
  draft.value=externalFit('com.twitter.android',answer);
  if(target.value!==ctx.url||Date.now()-ctx.at>300000)throw Error('返信先が変更されたか取得期限切れです');
- if(!confirm('返信先：'+ctx.author+'\n返信本文：'+draft.value+'\n\nこの投稿に返信しますか？')){status.textContent='返信下書きのみ保存';return;}
- run('reply',ctx.id,draft.value);
+ if(!confirm('【元の投稿】\n'+ctx.author+'\n'+ctx.body+'\n\n【奈央の返信】\n'+draft.value+'\n\nこの返信で返信しますか？')){status.textContent='返信下書きのみ保存';return;}
+ if(Date.now()-ctx.at>300000||target.value!==ctx.url)throw Error('返信先が変更されたか取得期限切れです');
+ const replyUrl='https://x.com/intent/tweet?in_reply_to='+encodeURIComponent(ctx.id)+'&text='+encodeURIComponent(draft.value);
+ window.open(replyUrl,'_blank','noopener,noreferrer');status.textContent='X返信画面を開く操作を実行しました。対象と本文を確認して送信してください。';
  }catch(e){status.textContent=String(e);}finally{routerBusy=false;}
  };
  button('取得したX投稿に返信',()=>void replyCaptured());
