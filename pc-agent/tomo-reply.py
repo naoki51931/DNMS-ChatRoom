@@ -65,6 +65,9 @@ if d["replyMode"]=="quote":
     a,b,c,e=map(int,re.findall(r"\d+",row.get("bounds","")))
     body=d["replyTarget"].split("\n")[1:-1]
     body="\n".join(body).strip()
+    trace("selected_text",body=body,sender=d["replyTarget"].split("\n")[0],bounds=row.get("bounds"))
+    if not body or re.fullmatch(r"(写真|画像|スタンプ|動画|Photo|Image|Sticker)",body,re.I):
+        raise RuntimeError("Photo-only target rejected")
     # Only use text descendants with independently verified bounds.
     def norm(v): return re.sub(r"\s+", "", v)
     tail=norm(body.splitlines()[-1]) if body else ""
