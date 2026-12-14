@@ -1,0 +1,35 @@
+name: Native C++ CI
+on:
+  push:
+    paths:
+      - 'pc-agent/native/**'
+      - '.github/workflows/native-cpp.yml'
+  pull_request:
+    paths:
+      - 'pc-agent/native/**'
+      - '.github/workflows/native-cpp.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build C++ worker
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          mkdir dist-native
+          cl /nologo /std:c++17 /O2 /EHsc /MT pc-agent\native\screen-fingerprint.cpp /Fe:dist-native\screen-fingerprint.exe
+      - name: Test fingerprint worker
+        shell: pwsh
+        run: |
+          $result = @('hello','hello','world') | & .\dist-native\screen-fingerprint.exe
+          if ($LASTEXITCODE -ne 0 -or $result.Count -ne 3 -or $result[0] -ne 'a430d84680aabd0b' -or $result[0] -ne $result[1] -or $result[0] -eq $result[2]) { throw 'Fingerprint test failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dnms-native-windows-x64
+          path: dist-native/screen-fingerprint.exe
+          if-no-files-found: error
