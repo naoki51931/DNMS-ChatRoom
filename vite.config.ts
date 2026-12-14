@@ -55,6 +55,12 @@ export default defineConfig({plugins:[{name:'dnms-android-screen',configureServe
  }
  }catch(e){xBusy=false;res.statusCode=503;res.end(String(e));}
  });
+ const coordinateLog:unknown[]=[];
+ server.middlewares.use('/__dnms/android/coordinate-log',(req,res)=>{
+ const host=req.headers.host??'';
+ if(req.method!=='POST'||req.headers['x-dnms-screen']!=='1'||!/^127\.0\.0\.1:\d+$/.test(host)||req.headers.origin!=='http://'+host){res.statusCode=403;res.end();return;}
+ res.setHeader('Content-Type','application/json');res.setHeader('Cache-Control','no-store');res.end(JSON.stringify(coordinateLog));
+ });
  let lastSend=0,sending=false,reading=false;
  server.middlewares.use('/__dnms/android/image',async(req,res)=>{
  const host=req.headers.host??'';
@@ -90,7 +96,7 @@ export default defineConfig({plugins:[{name:'dnms-android-screen',configureServe
  }));
  const devices=(await run(['devices'])).split(/\r?\n/).filter(s=>/^emulator-\d+\s+device$/.test(s.trim())).map(s=>s.split(/\s+/)[0]);
  if(devices.length!==1)throw Error('Exactly one emulator required');
- if(d.replyMode){if(!['com.cdcraft.tomo.app','jp.naver.line.android'].includes(pkg)||!['quote','mention'].includes(d.replyMode)||typeof d.replyTarget!=='string'||!d.replyTarget.trim()||d.replyTarget.length>4000)throw Error('Invalid reply target');await new Promise<void>((resolve,reject)=>execFile('python',[join(process.cwd(),'pc-agent',pkg==='jp.naver.line.android'?'line-reply.py':'tomo-reply.py'),adb,devices[0],Buffer.from(JSON.stringify(d)).toString('base64')],{timeout:60000},(e,out,stderr)=>e||!out.includes('DNMS_REPLY_PREPARED')?reject(Error('返信準備失敗: '+String(stderr||e?.message||out).slice(-500))):resolve()));}
+ if(d.replyMode){if(!['com.cdcraft.tomo.app','jp.naver.line.android'].includes(pkg)||!['quote','mention'].includes(d.replyMode)||typeof d.replyTarget!=='string'||!d.replyTarget.trim()||d.replyTarget.length>4000)throw Error('Invalid reply target');await new Promise<void>((resolve,reject)=>execFile('python',[join(process.cwd(),'pc-agent',pkg==='jp.naver.line.android'?'line-reply.py':'tomo-reply.py'),adb,devices[0],Buffer.from(JSON.stringify(d)).toString('base64')],{timeout:60000},(e,out,stderr)=>{for(const line of out.split(/\r?\n/)){if(line.startsWith('DNMS_COORD ')){try{coordinateLog.push({at:new Date().toISOString(),...JSON.parse(line.slice(11))});}catch{}}}if(coordinateLog.length>2000)coordinateLog.splice(0,coordinateLog.length-2000);if(e||!out.includes('DNMS_REPLY_PREPARED'))reject(Error('返信準備失敗: '+String(stderr||e?.message||out).slice(-500)));else resolve();}));}
  lastSend=Date.now();
  const b64=(v:string)=>Buffer.from(v,'utf8').toString('base64');
  const out=await run(['-s',devices[0],'shell','am','instrument','-w','-e','package',pkg,'-e','titleId',pkg==='com.cdcraft.tomo.app'?'desc64:'+b64(d.title):d.titleId,'-e','inputId',d.inputId,'-e','sendId',pkg==='com.cdcraft.tomo.app'?'desc64:'+b64('送信'):d.sendId,'-e','title64',b64(d.title),'-e','text64',b64(pkg==='jp.naver.line.android'?'【奈央】'+d.text.replace(/^\s*(?:(?:【奈央】|（奈央）|\(奈央\))\s*)+/,'').slice(0,236):d.text),'-e','send','1','dnms.helper/.ChatInput']);
