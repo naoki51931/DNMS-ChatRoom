@@ -65,22 +65,22 @@ if d["replyMode"]=="quote":
     a,b,c,e=map(int,re.findall(r"\d+",row.get("bounds","")))
     body=d["replyTarget"].split("\n")[1:-1]
     body="\n".join(body).strip()
-    # Prefer the actual message bubble over the full accessibility row.
-    children=[n for n in row.iter("node") if n is not row and body and label(n).strip()==body]
+    # Only use text descendants with independently verified bounds.
+    def norm(v): return re.sub(r"\s+", "", v)
+    tail=norm(body.splitlines()[-1]) if body else ""
     positions=[]
-    # Prefer long-clickable descendants of the exact target, never image nodes.
-    children=[n for n in children if n.get("class")!="android.widget.ImageView"]
-    # Prefer a descendant containing the final question, not the embedded quote.
-    tail=body.splitlines()[-1] if body else ""
-    children += [n for n in row.iter("node") if n is not row and tail and tail in label(n) and len(label(n))<=len(body)]
-    for n in children:
-        if n.get("class")=="android.widget.ImageView": continue
-        try: positions.append(point(n))
+    for n in row.iter("node"):
+        if n is row or n.get("class")=="android.widget.ImageView": continue
+        value=norm(label(n))
+        if not value or not tail or not (value==norm(body) or (len(value)>=8 and value in norm(body) and tail in value)): continue
+        try:
+            x,y=map(int,point(n))
+            if a<=x<c and b<=y<e: positions.append((str(x),str(y)))
         except (ValueError,RuntimeError): pass
-    # Incoming messages are left aligned; avoid the avatar and timestamp.
-    for fx,fy in ((.35,.78),(.45,.72),(.25,.85),(.5,.65),(.35,.5),(.5,.85)):
-        positions.append((str(int(a+(c-a)*fx)),str(int(b+(e-b)*fy))))
     trace("target",bounds=row.get("bounds"),positions=positions)
+    if not positions:
+        trace("target_text_unresolved",bounds=row.get("bounds"),children=[{"class":n.get("class"),"bounds":n.get("bounds"),"text_length":len(label(n))} for n in row.iter("node")])
+        raise RuntimeError("Exact text coordinates unavailable; refusing estimated long press")
     found=False
     for x,y in dict.fromkeys(positions):
         current=nodes()
