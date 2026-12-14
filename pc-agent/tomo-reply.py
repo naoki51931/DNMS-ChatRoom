@@ -28,7 +28,10 @@ def unique(ns):
     m={point(n):n for n in ns}
     if len(m)!=1: raise RuntimeError("Reply target not unique")
     return next(iter(m.values()))
+def trace(event, **data):
+    print("DNMS_COORD "+json.dumps({"event":event,**data}),flush=True)
 def tap(n):
+    trace("tap", bounds=n.get("bounds"), point=point(n))
     run("shell","input","tap",*point(n))
 ns=nodes()
 edit=unique([n for n in ns if n.get("class")=="android.widget.EditText"])
@@ -77,15 +80,18 @@ if d["replyMode"]=="quote":
     # Incoming messages are left aligned; avoid the avatar and timestamp.
     for fx,fy in ((.35,.78),(.45,.72),(.25,.85),(.5,.65),(.35,.5),(.5,.85)):
         positions.append((str(int(a+(c-a)*fx)),str(int(b+(e-b)*fy))))
+    trace("target",bounds=row.get("bounds"),positions=positions)
     found=False
     for x,y in dict.fromkeys(positions):
         current=nodes()
         if not any(label(n)==d["replyTarget"] and n.get("bounds")==row.get("bounds") for n in current):
             raise RuntimeError("Target moved; retry from chat room")
+        trace("long_press",x=x,y=y,duration_ms=1200)
         run("shell","input","swipe",x,y,x,y,"1200")
         time.sleep(.7)
         menu=nodes(require_room=False)
         candidates=[n for n in menu if reply_label in ((n.get("text") or "").strip(),(n.get("content-desc") or "").strip()) and n.get("enabled")!="false"]
+        trace("reply_menu",count=len(candidates))
         if candidates:
             clickable=[n for n in candidates if n.get("clickable")=="true"]
             tap(unique(clickable or candidates))
@@ -115,7 +121,9 @@ if d["replyMode"]=="quote":
         fragments=[norm(v) for v in body.splitlines() if len(norm(v))>=12]
         return bool(sender and any(sender in v for v in nearby) and any(f[:min(24,len(f))] in norm(v) for f in fragments for v in nearby) and not any(v=="写真" for v in nearby))
     for attempt in range(3):
-        if verify_preview(ns): break
+        verified=verify_preview(ns)
+        trace("preview_check",attempt=attempt,verified=verified)
+        if verified: break
         if attempt==2:
             # Cancel only an explicitly identified preview-close control near composer.
             edit=unique([n for n in ns if n.get("class")=="android.widget.EditText"])
