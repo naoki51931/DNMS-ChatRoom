@@ -43,11 +43,14 @@ if d["replyMode"]=="quote":
     # Prefer the actual message bubble over the full accessibility row.
     children=[n for n in row.iter("node") if n is not row and body and label(n).strip()==body]
     positions=[]
+    # Prefer a descendant containing the final question, not the embedded quote.
+    tail=body.splitlines()[-1] if body else ""
+    children += [n for n in row.iter("node") if n is not row and tail and tail in label(n) and len(label(n))<=len(body)]
     for n in children:
         try: positions.append(point(n))
         except (ValueError,RuntimeError): pass
     # Incoming messages are left aligned; avoid the avatar and timestamp.
-    for fx,fy in ((.25,.55),(.35,.55),(.5,.5),(.2,.7)):
+    for fx,fy in ((.35,.78),(.45,.72),(.25,.85),(.5,.65)):
         positions.append((str(int(a+(c-a)*fx)),str(int(b+(e-b)*fy))))
     found=False
     for x,y in dict.fromkeys(positions):
@@ -80,10 +83,24 @@ if d["replyMode"]=="quote":
             except (ValueError,RuntimeError): continue
             if ey-220<=y<ey and label(n).strip()!=d["replyTarget"].strip():
                 nearby.append(label(n).strip())
-        return bool(sender and body and any(sender in v for v in nearby) and any(body in v for v in nearby))
+        def norm(v): return re.sub(r"\s+", "", v)
+        # Preview may truncate text. Require a distinctive fragment, never sender alone.
+        fragments=[norm(v) for v in body.splitlines() if len(norm(v))>=12]
+        return bool(sender and any(sender in v for v in nearby) and any(f[:min(24,len(f))] in norm(v) for f in fragments for v in nearby) and not any(v=="写真" for v in nearby))
     for attempt in range(3):
         if verify_preview(ns): break
-        if attempt==2: raise RuntimeError("Quote preview not verified near composer; inspect manually")
+        if attempt==2:
+            # Cancel only an explicitly identified preview-close control near composer.
+            edit=unique([n for n in ns if n.get("class")=="android.widget.EditText"])
+            _,ey=map(int,point(edit))
+            close=[]
+            for n in ns:
+                if label(n).strip() not in ("×","✕","閉じる","返信をキャンセル","引用を解除","Close"): continue
+                try: x,y=map(int,point(n))
+                except (ValueError,RuntimeError): continue
+                if ey-220<=y<ey: close.append(n)
+            if len(close)==1: tap(close[0])
+            raise RuntimeError("Quote preview mismatch; send blocked. Check target and retry.")
         time.sleep(.6)
         ns=nodes()
 elif d["replyMode"]=="mention":
