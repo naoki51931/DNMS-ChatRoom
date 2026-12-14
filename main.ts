@@ -27,7 +27,7 @@ const language=new Language(dictionary.words);
 import {beginDialogue,advanceDialogue,reply,type Dialogue} from './conversation';
 import {newMemory,remember,integrate,recall,archiveExpired,storeArchive,type MemoryState} from './memory';
 import {consentFor,updateSuggestion,feelings,adjust,recipients,appendChat,type Actor,type ChatEntry} from './policy';
-const tomoTextTarget=(n:Element)=>{const v=(n.getAttribute('content-desc')||n.getAttribute('text')||'').trim();const lines=v.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);if(lines.length<2||! /\d{1,2}:\d{2}/.test(v)||/^\d{1,2}:\d{2}$/.test(lines[0]))return false;const body=lines.slice(1).join('\n').replace(/\d{1,2}:\d{2}\s*$/,'').trim();return !!body&&!/^(?:写真|画像|スタンプ|動画|Photo|Image|Sticker)$/i.test(body);};
+const tomoTextTarget=(n:Element)=>{const v=(n.getAttribute('content-desc')||n.getAttribute('text')||'').trim();if(!v||!v.includes('\n'))return false;const lines=v.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);if(lines.length<2||/^\d{1,2}:\d{2}$/.test(lines[0]))return false;const body=lines.slice(1).join('\n').replace(/\d{1,2}:\d{2}\s*$/,'').trim();return !!body&&!/^(?:写真|画像|スタンプ|動画|Photo|Image|Sticker)$/i.test(body)&&!/さんが参加しました|さんが退出しました/.test(v);};
 const el=<T extends HTMLElement>(id:string)=>document.getElementById(id) as T;
 type BodyActor=Actor&{personalityProfile?:string;body?:Body;structured?:StructuredFact[];contextState?:ContextState};
 const fresh=():BodyActor=>{
@@ -469,7 +469,7 @@ if(location.hostname==='127.0.0.1'){
  if(xml.querySelector('parsererror')||!nodes.some(n=>app==='jp.naver.line.android'?n.getAttribute('resource-id')===titleId.value&&n.getAttribute('text')===room:n.getAttribute('class')==='android.widget.ImageView'&&n.getAttribute('content-desc')===room))throw Error('会話が一致しません');
  let options:{replyMode?:string;replyTarget?:string}={};
  if(manualReply&&!topicReply){
- const getVisible=(nodes:Element[])=>app==='jp.naver.line.android'?nodes.filter(n=>n.getAttribute('resource-id')===app+':id/chat_ui_row_swipeable_framelayout').flatMap(row=>{const children=Array.from(row.querySelectorAll('node'));const body=[...new Set(children.filter(n=>/message_text|message_body|row_text/i.test(n.getAttribute('resource-id')??'')&&n.getAttribute('text')).map(n=>n.getAttribute('text')!))].join('\n');return body?[JSON.stringify({sender:lineSpeaker(children),body})]:[];}):nodes.filter(n=>n.getAttribute('package')===app&&n.getAttribute('class')==='android.view.View'&&tomoTextTarget(n)).map(n=>n.getAttribute('content-desc')||n.getAttribute('text')||'').filter(v=>{const t=v.trim();return /\d{1,2}:\d{2}/.test(t)&&/\n/.test(t)&&!/^\d{1,2}:\d{2}\s*\n/.test(t)&&!/さんが参加しました|さんが退出しました/.test(t);});
+ const getVisible=(nodes:Element[])=>app==='jp.naver.line.android'?nodes.filter(n=>n.getAttribute('resource-id')===app+':id/chat_ui_row_swipeable_framelayout').flatMap(row=>{const children=Array.from(row.querySelectorAll('node'));const body=[...new Set(children.filter(n=>/message_text|message_body|row_text/i.test(n.getAttribute('resource-id')??'')&&n.getAttribute('text')).map(n=>n.getAttribute('text')!))].join('\n');return body?[JSON.stringify({sender:lineSpeaker(children),body})]:[];}):nodes.filter(n=>n.getAttribute('package')===app&&n.getAttribute('class')==='android.view.View'&&tomoTextTarget(n)).map(n=>n.getAttribute('content-desc')||n.getAttribute('text')||'');
  let visible=getVisible(nodes);
  if(app==='com.cdcraft.tomo.app'){
  const normalize=(v:string)=>v.normalize('NFKC').replace(/[\s「」『』]/g,'');
