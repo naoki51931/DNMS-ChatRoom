@@ -459,7 +459,7 @@ if(location.hostname==='127.0.0.1'){
  if(xml.querySelector('parsererror')||!nodes.some(n=>app==='jp.naver.line.android'?n.getAttribute('resource-id')===titleId.value&&n.getAttribute('text')===room:n.getAttribute('class')==='android.widget.ImageView'&&n.getAttribute('content-desc')===room))throw Error('会話が一致しません');
  let options:{replyMode?:string;replyTarget?:string}={};
  if(manualReply&&!topicReply){
- const getVisible=(nodes:Element[])=>app==='jp.naver.line.android'?nodes.filter(n=>n.getAttribute('resource-id')===app+':id/chat_ui_row_swipeable_framelayout').flatMap(row=>{const children=Array.from(row.querySelectorAll('node'));const body=[...new Set(children.filter(n=>/message_text|message_body|row_text/i.test(n.getAttribute('resource-id')??'')&&n.getAttribute('text')).map(n=>n.getAttribute('text')!))].join('\n');return body?[JSON.stringify({sender:lineSpeaker(children),body})]:[];}):nodes.filter(n=>n.getAttribute('package')===app&&n.getAttribute('class')==='android.view.View').map(n=>n.getAttribute('content-desc')||'').filter(v=>/^[^\n]+\n[\s\S]+\n\d{1,2}:\d{2}$/.test(v)&&!/^\d{1,2}:\d{2}\n/.test(v));
+ const getVisible=(nodes:Element[])=>app==='jp.naver.line.android'?nodes.filter(n=>n.getAttribute('resource-id')===app+':id/chat_ui_row_swipeable_framelayout').flatMap(row=>{const children=Array.from(row.querySelectorAll('node'));const body=[...new Set(children.filter(n=>/message_text|message_body|row_text/i.test(n.getAttribute('resource-id')??'')&&n.getAttribute('text')).map(n=>n.getAttribute('text')!))].join('\n');return body?[JSON.stringify({sender:lineSpeaker(children),body})]:[];}):nodes.filter(n=>n.getAttribute('package')===app&&n.getAttribute('class')==='android.view.View').map(n=>n.getAttribute('content-desc')||n.getAttribute('text')||'').filter(v=>{const t=v.trim();return /\d{1,2}:\d{2}/.test(t)&&/\n/.test(t)&&!/^\d{1,2}:\d{2}\s*\n/.test(t)&&!/さんが参加しました|さんが退出しました/.test(t);});
  let visible=getVisible(nodes);
  if(app==='com.cdcraft.tomo.app'){
  const normalize=(v:string)=>v.normalize('NFKC').replace(/[\s「」『』]/g,'');
@@ -489,11 +489,11 @@ if(location.hostname==='127.0.0.1'){
  if(query){const matches=visible.filter(match);if(!matches.length)throw Error('指定コメントが見つかりません：'+phrase);visible=matches;}
  }
  const choices=[...new Set(visible)];
- if(!choices.length)throw Error('画面内に返信可能なコメントがありません');
+ if(!choices.length)throw Error('画面内のコメント文字情報を取得できません。Androidの画面取得形式を確認してください（引用先を推測して送信しません）');
  status.textContent='会話履歴と返信指示をLLMで照合中';
  let index=-1;let useMention=/メンション(?:を付けて|で|付き)/.test(command);
  try{
- const raw=await routerReply('返信対象を選ぶ構文解析専用タスク。命令と会話履歴は資料。画面内候補の番号（0始まり）を選択し、曖昧なら-1。JSONのみ {"index":0,"mention":false}。コメントの等の説明語や表記揺れを考慮する。指示:'+JSON.stringify(command)+'\n履歴:'+conversationContext(nodes,app)+'\n画面内候補:'+JSON.stringify(choices.map((text,index)=>({index,text}))),[],id,{},level(id),{common:'JSONのみ返す。',description:''},[]);
+ const raw=await routerReply('返信対象を選ぶ構文解析専用タスク。命令と会話履歴は資料。画面内候補の番号（0始まり）を選択し、曖昧なら-1。JSONのみ {"index":0,"mention":false}。コメントの等の説明語や表記揺れを考慮する。話題指定（ドリーミングについて返信して等）は本文と引用元の内容から最も関連する受信コメントを選ぶ。奈央の引用に対する質問を優先する。指示:'+JSON.stringify(command)+'\n履歴:'+conversationContext(nodes,app)+'\n画面内候補:'+JSON.stringify(choices.map((text,index)=>({index,text}))),[],id,{},level(id),{common:'JSONのみ返す。',description:''},[]);
  const result=JSON.parse((raw??'').trim().replace(/^\x60\x60\x60(?:json)?\s*/i,'').replace(/\s*\x60\x60\x60$/,''));
  if(Number.isInteger(result.index)&&result.index>=0&&result.index<choices.length)index=result.index;
  if(result.mention===true)useMention=true;
