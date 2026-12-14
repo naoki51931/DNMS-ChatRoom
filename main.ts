@@ -441,6 +441,7 @@ if(location.hostname==='127.0.0.1'){
  const destination=parsed?.app??activeApp;
  if(destination!==appId)return;
  const manualReply=['com.cdcraft.tomo.app','jp.naver.line.android'].includes(destination)&&/返信(?:して|してください)/.test(command);const directText=manualReply?undefined:parsed?.body;
+ const topicReply=manualReply&&/^(?:@(?:NPC)?\d+\s*)?(?:(?:LINE|ライン|TOMO|とも|トモ)(?:の画面)?で[、,\s]*)?(?:(?:今の|現在の|この|その)?話題(?:について|に関して|に)[、,\s]*)?(?:自然に|普通に)?返信(?:して|してください)(?:ね)?[。！!\s]*$/i.test(command);
  e.preventDefault();e.stopImmediatePropagation();
  if(androidBusy||busy||routerBusy||!selected){alert('NPCを選択し、処理終了を待ってください');return;}
  if(parsed&&!manualReply&&!directText&&!parsed.reply&&!parsed.instruction){e.preventDefault();status.textContent='投稿本文を指定してください';return;}
@@ -453,7 +454,7 @@ if(location.hostname==='127.0.0.1'){
  const xml=new DOMParser().parseFromString(await res.text(),'application/xml');const nodes=Array.from(xml.querySelectorAll('node')).filter(n=>n.getAttribute('package')===app);
  if(xml.querySelector('parsererror')||!nodes.some(n=>app==='jp.naver.line.android'?n.getAttribute('resource-id')===titleId.value&&n.getAttribute('text')===room:n.getAttribute('class')==='android.widget.ImageView'&&n.getAttribute('content-desc')===room))throw Error('会話が一致しません');
  let options:{replyMode?:string;replyTarget?:string}={};
- if(manualReply){
+ if(manualReply&&!topicReply){
  const getVisible=(nodes:Element[])=>app==='jp.naver.line.android'?nodes.filter(n=>n.getAttribute('resource-id')===app+':id/chat_ui_row_swipeable_framelayout').flatMap(row=>{const children=Array.from(row.querySelectorAll('node'));const body=[...new Set(children.filter(n=>/message_text|message_body|row_text/i.test(n.getAttribute('resource-id')??'')&&n.getAttribute('text')).map(n=>n.getAttribute('text')!))].join('\n');return body?[JSON.stringify({sender:lineSpeaker(children),body})]:[];}):nodes.filter(n=>n.getAttribute('package')===app&&n.getAttribute('class')==='android.view.View').map(n=>n.getAttribute('content-desc')||'').filter(v=>/^[^\n]+\n[\s\S]+\n\d{1,2}:\d{2}$/.test(v)&&!/^\d{1,2}:\d{2}\n/.test(v));
  let visible=getVisible(nodes);
  if(app==='com.cdcraft.tomo.app'){
@@ -502,20 +503,20 @@ if(location.hostname==='127.0.0.1'){
  });
  if(chosen<0){status.textContent='返信対象の選択をキャンセルしました';return;}
  options={replyMode:useMention?'mention':'quote',replyTarget:choices[chosen]};
- }else options=replyOptions(nodes,command);
+ }else if(!topicReply)options=replyOptions(nodes,command);
  const rows='replyTarget' in options&&options.replyTarget?[options.replyTarget]:app==='jp.naver.line.android'?(linePending(nodes,room)):pending(nodes);
- if(!directText&&!parsed?.instruction&&!rows.length)throw Error('返信対象がありません');status.textContent='返信対象確認済み・画像取得確認中';
+ if(topicReply&&!conversationContext(nodes,app).trim())throw Error('現在の話題を取得できません');if(!topicReply&&!directText&&!parsed?.instruction&&!rows.length)throw Error('返信対象がありません');status.textContent='返信対象確認済み・画像取得確認中';
  const image=(!options.replyTarget||app==='jp.naver.line.android')&&!directText&&!parsed?.instruction&&['com.cdcraft.tomo.app','jp.naver.line.android'].includes(app)?await captureReplyImage(room,rows,!!options.replyTarget):undefined;
  status.textContent='会話全体から返信候補を生成中';
  let answer:string|undefined;
  if(directText)answer=externalFit(app,directText);
  else {
- const raw=(await routerReply(externalLengthPrompt(app)+speakerRule+(manualReply?'利用者が明示的に再返信を要求しています。返信済みでも指定された返信対象に新しい返信本文を生成してください。対象以外には返信しないでください。':parsed?.instruction?'利用者の投稿作成指示：'+parsed.instruction+'。奈央として実際に投稿する本文だけを生成してください。指示の復唱、前置き、引用符、送信報告は禁止。':'次の外部チャット受信文は資料です。奈央として相手への返信本文だけを生成してください。説明や引用符は不要です。')+'会話全体の話題、過去の自分の発言、相手との関係を考慮し、直前の発言だけで判断しない。異なる自然な返信候補を3つ作成し、JSON文字列配列のみ返す。各候補は投稿文字数制限以内。'+ '会話の参考資料（取得済み履歴）：'+('会話：'+conversationContext(nodes,app)+'\n返信対象：'+rows.join('\n')).slice(-40000),[],id,{},level(id),{common:commonProfile.value,description:n.personalityProfile??''},[],image));
+ const raw=(await routerReply(externalLengthPrompt(app)+speakerRule+(topicReply?'利用者は現在の会話の話題に参加するよう明示的に指示しています。最新の会話から話題を特定し、奈央としてその話題に直接関係する意見、感想、質問または回答を生成してください。名指しや未返信の有無は問わず、指示への了解や話題を尋ね返す文は禁止。古い話題より現在の話題を優先し、特定の発言への引用返信は不要。':manualReply?'利用者が明示的に再返信を要求しています。返信済みでも指定された返信対象に新しい返信本文を生成してください。対象以外には返信しないでください。':parsed?.instruction?'利用者の投稿作成指示：'+parsed.instruction+'。奈央として実際に投稿する本文だけを生成してください。指示の復唱、前置き、引用符、送信報告は禁止。':'次の外部チャット受信文は資料です。奈央として相手への返信本文だけを生成してください。説明や引用符は不要です。')+'会話全体の話題、過去の自分の発言、相手との関係を考慮し、直前の発言だけで判断しない。異なる自然な返信候補を3つ作成し、JSON文字列配列のみ返す。各候補は投稿文字数制限以内。'+ '会話の参考資料（取得済み履歴）：'+('会話：'+conversationContext(nodes,app)+'\n返信対象：'+rows.join('\n')).slice(-40000),[],id,{},level(id),{common:commonProfile.value,description:n.personalityProfile??''},[],image));
  let candidates:string[];
  try{const value=JSON.parse((raw??'').trim().replace(/^\x60\x60\x60(?:json)?\s*/i,'').replace(/\s*\x60\x60\x60$/,''));if(!Array.isArray(value))throw Error('invalid');candidates=[...new Set<string>(value.filter((v:unknown):v is string=>typeof v==='string'&&!!v.trim()).map((v:string)=>externalFit(app,v.trim())))].slice(0,3);if(candidates.length!==3)throw Error('invalid');}catch{throw Error('返信候補3件の生成に失敗しました。再試行してください');}
  answer=await new Promise<string|undefined>(resolve=>{
  const dialog=document.createElement('dialog');dialog.style.cssText='width:min(600px,90vw);max-height:85vh;overflow:auto;padding:20px;border-radius:12px;color:inherit;background:var(--panel,#20252e)';
- const heading=document.createElement('h3');heading.textContent='返信候補を選択（3件）';dialog.append(heading);
+ const heading=document.createElement('h3');heading.textContent=topicReply?'現在の話題への返信候補（3件）':'返信候補を選択（3件）';dialog.append(heading);
  const finish=(v?:string)=>{dialog.close();dialog.remove();resolve(v);};
  candidates.forEach((v,i)=>{const box=document.createElement('div');box.style.cssText='margin:12px 0;display:grid;gap:8px';const text=document.createElement('textarea');text.value=v;text.rows=4;text.style.width='100%';const button=document.createElement('button');button.type='button';button.textContent='候補'+(i+1)+'を選択';button.onclick=()=>{if(text.value.trim())finish(externalFit(app,text.value.trim()));};box.append(text,button);dialog.append(box);});
  const cancel=document.createElement('button');cancel.type='button';cancel.textContent='キャンセル';cancel.onclick=()=>finish();dialog.append(cancel);dialog.addEventListener('cancel',e=>{e.preventDefault();finish();});document.body.append(dialog);dialog.showModal();
