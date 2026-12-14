@@ -27,7 +27,7 @@ const language=new Language(dictionary.words);
 import {beginDialogue,advanceDialogue,reply,type Dialogue} from './conversation';
 import {newMemory,remember,integrate,recall,archiveExpired,storeArchive,type MemoryState} from './memory';
 import {consentFor,updateSuggestion,feelings,adjust,recipients,appendChat,type Actor,type ChatEntry} from './policy';
-const tomoTextTarget=(n:Element)=>{const v=(n.getAttribute('content-desc')||n.getAttribute('text')||'').trim();const lines=v.split('\n');const body=lines.slice(1,-1).join('\n').trim();return lines.length>=3&&/^\d{1,2}:\d{2}$/.test(lines[lines.length-1])&&!/^\d{1,2}:\d{2}$/.test(lines[0])&&!!body&&!/^(?:写真|画像|スタンプ|動画|Photo|Image|Sticker)$/i.test(body);};
+const tomoTextTarget=(n:Element)=>{const v=(n.getAttribute('content-desc')||n.getAttribute('text')||'').trim();const lines=v.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);if(lines.length<2||! /\d{1,2}:\d{2}/.test(v)||/^\d{1,2}:\d{2}$/.test(lines[0]))return false;const body=lines.slice(1).join('\n').replace(/\d{1,2}:\d{2}\s*$/,'').trim();return !!body&&!/^(?:写真|画像|スタンプ|動画|Photo|Image|Sticker)$/i.test(body);};
 const el=<T extends HTMLElement>(id:string)=>document.getElementById(id) as T;
 type BodyActor=Actor&{personalityProfile?:string;body?:Body;structured?:StructuredFact[];contextState?:ContextState};
 const fresh=():BodyActor=>{
