@@ -128,7 +128,7 @@ export default defineConfig({plugins:[{name:'dnms-android-screen',configureServe
  if(err||devices.length!==1){fail(err?'ADB: '+err.message:'接続済みエミュレーターが1台必要: '+devices.length);return;}
  const dump=(attempt:number)=>execFile(adb,['-s',devices[0],'exec-out','sh','-c','uiautomator dump /data/local/tmp/dnms-window.xml >/dev/null && cat /data/local/tmp/dnms-window.xml'],{timeout:22000,maxBuffer:2*1024*1024},(error,xml,stderr)=>{
  if(error||!xml.trim().startsWith('<?xml')||!xml.includes('</hierarchy>')){if(attempt<1&&!error?.killed){setTimeout(()=>dump(attempt+1),500);return;}fail('UI dump: '+(error?.killed?'timeout; ':'')+(stderr||error?.message||'invalid XML'));return;}
- reading=false;res.setHeader('Content-Type','application/xml; charset=utf-8');res.setHeader('Cache-Control','no-store');res.end(xml);
+ reading=false;res.setHeader('Content-Type','application/xml; charset=utf-8');res.setHeader('Cache-Control','no-store');try{const dir=join(process.cwd(),'logs');mkdirSync(dir,{recursive:true});writeFileSync(join(dir,'android-ui-latest.xml'),xml,'utf8');}catch(e){console.warn('UI diagnostic save failed',e);} res.end(xml);
  });
  dump(0);
  });
