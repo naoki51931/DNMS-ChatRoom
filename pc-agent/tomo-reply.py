@@ -59,7 +59,19 @@ def clear_preview(ns):
             raise RuntimeError("Existing photo quote: close it with X before retrying")
     return ns
 ns=clear_preview(ns)
-row=unique([n for n in ns if n.get("class")=="android.view.View" and label(n)==d["replyTarget"]])
+def target_rows(ns):
+    parents={child:parent for parent in ns for child in parent}
+    for n in ns:
+        if n.get("long-clickable")!="true": continue
+        p=parents.get(n)
+        sender=label(p).strip() if p is not None and p.get("class")=="android.view.View" else ""
+        raw=label(n).strip()
+        value=sender+"\n"+raw if sender and "\n" not in sender else raw
+        ancestor=p
+        while ancestor is not None and ancestor.get("class")!="android.widget.ScrollView":
+            ancestor=parents.get(ancestor)
+        if ancestor is not None and value==d["replyTarget"]: yield n
+row=unique(list(target_rows(ns)))
 if d["replyMode"]=="quote":
     reply_label = "\u8fd4\u4fe1"
     a,b,c,e=map(int,re.findall(r"\d+",row.get("bounds","")))
@@ -80,6 +92,8 @@ if d["replyMode"]=="quote":
             x,y=map(int,point(n))
             if a<=x<c and b<=y<e: positions.append((str(x),str(y)))
         except (ValueError,RuntimeError): pass
+    if not positions and row.get("long-clickable")=="true" and label(row).strip():
+        positions=[point(row)]
     trace("target",bounds=row.get("bounds"),positions=positions)
     if not positions:
         trace("target_text_unresolved",bounds=row.get("bounds"),children=[{"class":n.get("class"),"bounds":n.get("bounds"),"text_length":len(label(n))} for n in row.iter("node")])
@@ -87,7 +101,7 @@ if d["replyMode"]=="quote":
     found=False
     for x,y in dict.fromkeys(positions):
         current=nodes()
-        if not any(label(n)==d["replyTarget"] and n.get("bounds")==row.get("bounds") for n in current):
+        if not any(n.get("bounds")==row.get("bounds") for n in target_rows(current)):
             raise RuntimeError("Target moved; retry from chat room")
         trace("long_press",x=x,y=y,duration_ms=1200)
         run("shell","input","swipe",x,y,x,y,"1200")
