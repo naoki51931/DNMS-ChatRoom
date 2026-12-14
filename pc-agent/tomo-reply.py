@@ -34,6 +34,28 @@ ns=nodes()
 edit=unique([n for n in ns if n.get("class")=="android.widget.EditText"])
 if edit.get("text","") not in ("","メッセージを入力...","メッセージを入力…"):
     raise RuntimeError("Existing draft; refusing to overwrite")
+def clear_preview(ns):
+    edit=unique([n for n in ns if n.get("class")=="android.widget.EditText"])
+    _,ey=map(int,point(edit))
+    close=[]
+    for n in ns:
+        if label(n).strip() not in ("×","✕","閉じる","返信をキャンセル","引用を解除","Close","Cancel","キャンセル"): continue
+        try: x,y=map(int,point(n))
+        except (ValueError,RuntimeError): continue
+        if ey-220<=y<ey: close.append(n)
+    if close:
+        tap(unique(close))
+        time.sleep(.5)
+        return nodes()
+    # Never long-press while an existing photo preview is detected.
+    for n in ns:
+        if label(n).strip()!="写真": continue
+        try: _,y=map(int,point(n))
+        except (ValueError,RuntimeError): continue
+        if ey-180<=y<ey:
+            raise RuntimeError("Existing photo quote: close it with X before retrying")
+    return ns
+ns=clear_preview(ns)
 row=unique([n for n in ns if n.get("class")=="android.view.View" and label(n)==d["replyTarget"]])
 if d["replyMode"]=="quote":
     reply_label = "\u8fd4\u4fe1"
@@ -43,14 +65,17 @@ if d["replyMode"]=="quote":
     # Prefer the actual message bubble over the full accessibility row.
     children=[n for n in row.iter("node") if n is not row and body and label(n).strip()==body]
     positions=[]
+    # Prefer long-clickable descendants of the exact target, never image nodes.
+    children=[n for n in children if n.get("class")!="android.widget.ImageView"]
     # Prefer a descendant containing the final question, not the embedded quote.
     tail=body.splitlines()[-1] if body else ""
     children += [n for n in row.iter("node") if n is not row and tail and tail in label(n) and len(label(n))<=len(body)]
     for n in children:
+        if n.get("class")=="android.widget.ImageView": continue
         try: positions.append(point(n))
         except (ValueError,RuntimeError): pass
     # Incoming messages are left aligned; avoid the avatar and timestamp.
-    for fx,fy in ((.35,.78),(.45,.72),(.25,.85),(.5,.65)):
+    for fx,fy in ((.35,.78),(.45,.72),(.25,.85),(.5,.65),(.35,.5),(.5,.85)):
         positions.append((str(int(a+(c-a)*fx)),str(int(b+(e-b)*fy))))
     found=False
     for x,y in dict.fromkeys(positions):
@@ -66,6 +91,8 @@ if d["replyMode"]=="quote":
             tap(unique(clickable or candidates))
             found=True
             break
+        if any(label(n).strip()=="写真" for n in menu):
+            clear_preview(menu)
         if not any(n.get("class")=="android.widget.EditText" for n in menu):
             raise RuntimeError("Unexpected screen after long press; inspect manually")
     if not found:
