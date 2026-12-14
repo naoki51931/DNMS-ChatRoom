@@ -35,6 +35,14 @@ def tap(n):
     run("shell","input","tap",*point(n))
 ns=nodes()
 edit=unique([n for n in ns if n.get("class")=="android.widget.EditText"])
+draft=edit.get("text","").strip()
+if draft in ("@","＠"):
+    tap(edit)
+    run("shell","input","keyevent","KEYCODE_MOVE_END")
+    run("shell","input","keyevent","KEYCODE_DEL")
+    time.sleep(.4)
+    ns=nodes()
+    edit=unique([n for n in ns if n.get("class")=="android.widget.EditText"])
 if edit.get("text","") not in ("","メッセージを入力...","メッセージを入力…"):
     raise RuntimeError("Existing draft; refusing to overwrite")
 def clear_preview(ns):
