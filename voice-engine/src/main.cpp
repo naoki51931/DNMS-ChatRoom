@@ -1,3 +1,4 @@
+#include <charconv>
 #include <iostream>
 #include <string_view>
 #include <array>
@@ -14,7 +15,13 @@ public:
 int probe_capture();
 int probe_stt(const char* model);
 int transcribe_pcm(const char*,const char*);
+int record_pcm(const char*,int);
 int main(int argc, char** argv) {
+    if(argc==4 && std::string_view(argv[1])=="--record-pcm") {
+        int seconds=0;std::string_view value(argv[3]);auto r=std::from_chars(value.data(),value.data()+value.size(),seconds);
+        if(r.ec!=std::errc{}||r.ptr!=value.data()+value.size())return 1;
+        return record_pcm(argv[2],seconds);
+    }
     if(argc==4 && std::string_view(argv[1])=="--transcribe-pcm") return transcribe_pcm(argv[2],argv[3]);
     if(argc==2 && std::string_view(argv[1])=="--probe-capture") return probe_capture();
     if(argc==3 && std::string_view(argv[1])=="--probe-stt") return probe_stt(argv[2]);
