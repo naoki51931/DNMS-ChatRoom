@@ -28,10 +28,12 @@ int transcribe_pcm(const char*,const char*);
 int record_pcm(const char*,int,const wchar_t*,bool);
 int list_audio_devices();
 int probe_onnx(const char*);
+int run_onnx_fixture(const char*,const char*,const char*);
 int run_onnx_audio(const char*,const char*,const char*);
 int main(int argc, char** argv) {
     if(argc==3&&std::string_view(argv[1])=="--check-capture"){std::wstring id;for(unsigned char ch:std::string_view(argv[2])){if(ch>=128)return 1;id+=static_cast<wchar_t>(ch);}return check_capture_endpoint(id.c_str());}
     if(argc==3&&std::string_view(argv[1])=="--stt-worker")return stt_worker(argv[2]);
+    if(argc==5&&std::string_view(argv[1])=="--run-onnx-fixture")return run_onnx_fixture(argv[2],argv[3],argv[4]);
     if(argc==5&&std::string_view(argv[1])=="--run-onnx-audio")return run_onnx_audio(argv[2],argv[3],argv[4]);
     if(argc==3&&std::string_view(argv[1])=="--probe-onnx")return probe_onnx(argv[2]);
     if(argc==2 && std::string_view(argv[1])=="--list-audio")return list_audio_devices();
