@@ -1,3 +1,24 @@
+
+// Persistent local audio cache; failures never prevent playback.
+function voiceCache(key:string, value?:Blob):Promise<Blob|undefined>{
+ return new Promise(resolve=>{
+  try{
+   const req=indexedDB.open('dnms-voice-audio',1);
+   req.onupgradeneeded=()=>{req.result.createObjectStore('audio');};
+   req.onerror=req.onblocked=()=>resolve(undefined);
+   req.onsuccess=()=>{
+    const db=req.result;
+    try{
+     const tx=db.transaction('audio',value?'readwrite':'readonly');
+     const store=tx.objectStore('audio');
+     const op=value?store.put(value,key):store.get(key);
+     tx.oncomplete=()=>{db.close();resolve(value??(op.result instanceof Blob?op.result:undefined));};
+     tx.onerror=tx.onabort=()=>{db.close();resolve(undefined);};
+    }catch{db.close();resolve(undefined);}
+   };
+  }catch{resolve(undefined);}
+ });
+}
 const outputKey='dnms.voice.output';
 export async function chooseVoiceOutput(){
   if(!navigator.mediaDevices?.enumerateDevices)throw Error('音声デバイス選択非対応');
@@ -22,9 +43,15 @@ export async function speakVoice(text:string, token:string, speed=1, style='Neut
   const timer=setTimeout(()=>controller.abort(),195000);
   let url:string|undefined;
   try {
+    const key=JSON.stringify(['nao-v1',text,reading??text,speed,style]);
+    let blob=await voiceCache(key);
+    if(!blob){
     const response=await fetch('/__dnms/voice/speak',{method:'POST',headers:{'Content-Type':'application/json','x-dnms-voice':'1'},body:JSON.stringify({text,reading,speed,style}),signal:controller.signal});
     if(!response.ok)throw Error('音声合成 HTTP '+response.status+': '+(await response.text()).slice(0,300));
-    const blob=await response.blob();
+    blob=await response.blob();
+
+      if(blob.size>44&&blob.type.includes('audio/'))await voiceCache(key,blob);
+    }
     if(controller.signal.aborted)return;
     url=URL.createObjectURL(blob);
     const audio=new Audio(url); current=audio;
