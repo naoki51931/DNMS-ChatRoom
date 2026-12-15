@@ -1,3 +1,4 @@
+#include "group_call.hpp"
 #include "call_state.hpp"
 #include "interrupt.hpp"
 #include "sse.hpp"
@@ -58,6 +59,12 @@ int main(int argc, char** argv) {
         std::thread interrupter([&]{gate.interrupt();});interrupter.join();
         if(gate.valid(first))return 1;
         auto second=gate.begin();if(!gate.valid(second)||gate.valid(first))return 1;
+        GroupCall group;
+        for(int id=1;id<=24;++id)if(!group.join(id))return 1;
+        if(group.join(25)||group.join(1)||!group.request(2)||!group.request(1)||group.request(2))return 1;
+        if(group.next()!=2||group.next()||!group.finish(2)||group.next()!=1)return 1;
+        group.interrupt();if(group.next()||!group.request(3))return 1;
+        group.leave(3);if(group.next())return 1;
         CallSession call;
         if(!call.begin(CallChannel::line)||call.begin(CallChannel::x)||!call.connected()||!call.end()||!call.disconnected())return 1;
         if(!call.begin(CallChannel::x))return 1;
