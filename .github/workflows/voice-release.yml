@@ -1,0 +1,39 @@
+name: Voice development preview release
+on:
+  push:
+    paths:
+      - '.github/workflows/voice-release.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  preview:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m unittest discover -s voice-agent -p "test_*.py"
+      - run: cmake -S voice-engine -B voice-build
+      - run: cmake --build voice-build --config Release
+      - run: ctest --test-dir voice-build -C Release --output-on-failure
+      - shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path preview
+          Copy-Item voice-build/Release/dnms_voice.exe,voice-agent/*.py,voice-agent/*.md,voice-agent/install.ps1 preview/
+          Get-ChildItem preview -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $([IO.Path]::GetFileName($_.Path))" } | Set-Content preview/SHA256SUMS.txt
+          Compress-Archive -Path preview/* -DestinationPath dnms-voice-bootstrap.zip
+      - shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "voice-preview-$env:GITHUB_RUN_ID"
+          gh release create $tag dnms-voice-bootstrap.zip --target $env:GITHUB_SHA --prerelease --title "DNMS Voice development preview" --notes "Bootstrap build: Whisper and ONNX disabled. External Style-Bert-VITS2 server and models required. LINE/X actual calls, Android APK, performance and endurance remain unverified. See README and AGENTS for Phase 4."
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
