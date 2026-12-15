@@ -53,6 +53,19 @@ export async function chooseVoiceOutput(){
   localStorage.setItem(outputKey,index===0?'':devices[index-1].deviceId);
 }
 export async function hasVoiceOutput(){const id=localStorage.getItem(outputKey);if(!id||!navigator.mediaDevices?.enumerateDevices)return false;try{const devices=await navigator.mediaDevices.enumerateDevices();const audio=new Audio() as HTMLAudioElement & {setSinkId?:(id:string)=>Promise<void>};if(!devices.some(d=>d.kind==='audiooutput'&&d.deviceId===id)||!audio.setSinkId)return false;await audio.setSinkId(id);return true;}catch{return false;}}
+const clipText=new WeakMap<Blob,string[]>();
+let echoTexts:string[]=[],echoUntil=0;
+const normEcho=(s:string)=>s.normalize('NFKC').toLowerCase().replace(/[\p{P}\p{Z}\s]/gu,'').replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-96));
+export function markVoiceEcho(...texts:string[]){echoTexts=texts.map(normEcho).filter(Boolean);echoUntil=Date.now()+1500;}
+export function filterVoiceEcho(text:string){
+ if(!preparedActive&&Date.now()>echoUntil)return text;
+ const normalized=normEcho(text);if(!normalized)return '';
+ if(echoTexts.some(t=>t.includes(normalized)))return '';
+ // Remove only contiguous matches of at least four characters, retaining novel speech.
+ let out=normalized;
+ for(const t of echoTexts){for(let i=0;i<out.length;){let n=Math.min(out.length-i,t.length);while(n>=4&&!t.includes(out.slice(i,i+n)))n--;if(n>=4)out=out.slice(0,i)+out.slice(i+n);else i++;}}
+ return out===normalized?text:out;
+}
 let current: HTMLAudioElement | undefined;
 let pending: AbortController | undefined;
 export function stopVoice() {
@@ -104,7 +117,7 @@ export async function speakVoice(text:string, token:string, speed=1, style='Neut
 export async function prepareVoice(text:string,token:string,speed:number,style:string,signal:AbortSignal,reading?:string){
  const response=await fetch('/__dnms/voice/speak',{method:'POST',headers:{'Content-Type':'application/json','x-dnms-voice':'1'},body:JSON.stringify({text,reading,speed,style}),signal:AbortSignal.any([signal,AbortSignal.timeout(195000)])});
  if(!response.ok)throw Error('音声合成 HTTP '+response.status);
- const blob=await response.blob();signal.throwIfAborted();return blob;
+ const blob=await response.blob();signal.throwIfAborted();clipText.set(blob,[text,reading??text]);return blob;
 }
 export async function playPreparedVoice(blob:Blob,signal:AbortSignal){
  signal.throwIfAborted();stopVoice();
@@ -117,6 +130,6 @@ export async function playPreparedVoice(blob:Blob,signal:AbortSignal){
   if(sink){const routed=audio as HTMLAudioElement & {setSinkId?:(id:string)=>Promise<void>};if(!routed.setSinkId)throw Error('出力先指定非対応');await routed.setSinkId(sink);}
   controller.signal.throwIfAborted();
   const done=new Promise<boolean>(resolve=>{audio.onended=()=>resolve(true);audio.onerror=audio.onpause=()=>resolve(false);controller.signal.addEventListener('abort',()=>{audio.pause();resolve(false);},{once:true});timer=setTimeout(()=>{controller.abort();resolve(false);},180000);});
-  await audio.play();if(!await done&&!signal.aborted)console.warn('[DNMS voice] 通話音声クリップ中断',new Date().toISOString(),audio.error);
- }finally{preparedActive=false;clearTimeout(timer);signal.removeEventListener('abort',abort);audio.pause();URL.revokeObjectURL(url);if(current===audio)current=undefined;if(pending===controller)pending=undefined;}
+  markVoiceEcho(...(clipText.get(blob)??[]));await audio.play();if(!await done&&!signal.aborted)console.warn('[DNMS voice] 通話音声クリップ中断',new Date().toISOString(),audio.error);
+ }finally{echoUntil=Date.now()+1500;preparedActive=false;clearTimeout(timer);signal.removeEventListener('abort',abort);audio.pause();URL.revokeObjectURL(url);if(current===audio)current=undefined;if(pending===controller)pending=undefined;}
 }
