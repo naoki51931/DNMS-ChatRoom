@@ -8,6 +8,7 @@ export async function chooseVoiceOutput(){
   if(!Number.isInteger(index)||index<0||index>devices.length)throw Error('無効な出力先');
   localStorage.setItem(outputKey,index===0?'':devices[index-1].deviceId);
 }
+export function hasVoiceOutput(){return !!localStorage.getItem(outputKey);}
 let current: HTMLAudioElement | undefined;
 let pending: AbortController | undefined;
 export function stopVoice() {
