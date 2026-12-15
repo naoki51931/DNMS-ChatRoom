@@ -20,10 +20,54 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path package
           Copy-Item voice-build/Release/dnms_voice.exe package/
-          Copy-Item voice-agent/install.ps1,voice-agent/server.py,voice-agent/tts.py,voice-agent/model_cache.py,voice-agent/setup_models.py,voice-agent/stt_worker.py,voice-agent/stt_worker.py,voice-agent/benchmark.py,voice-agent/soak_test.py,voice-agent/LINE_SETUP.md,voice-agent/X_SETUP.md,voice-agent/MODEL_CACHE.md,voice-agent/SOAK_TEST.md package/
+          Copy-Item voice-agent/install.ps1,voice-agent/server.py,voice-agent/tts.py,voice-agent/model_cache.py,voice-agent/setup_models.py,voice-agent/stt_worker.py,voice-agent/benchmark.py,voice-agent/soak_test.py,voice-agent/LINE_SETUP.md,voice-agent/X_SETUP.md,voice-agent/MODEL_CACHE.md,voice-agent/SOAK_TEST.md package/
           Get-ChildItem package -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $([IO.Path]::GetFileName($_.Path))" } | Set-Content package/SHA256SUMS.txt
           Compress-Archive -Path package/* -DestinationPath dnms-voice-bootstrap.zip
       - uses: actions/upload-artifact@v4
         with:
           name: dnms-voice-bootstrap
           path: dnms-voice-bootstrap.zip
+  enabled-package:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build pinned whisper.cpp
+        shell: pwsh
+        run: |
+          git clone --depth 1 --branch v1.7.6 https://github.com/ggml-org/whisper.cpp.git whisper-src
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake -S whisper-src -B whisper-build -A x64 -DBUILD_SHARED_LIBS=OFF -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_EXAMPLES=OFF -DGGML_NATIVE=OFF -DCMAKE_INSTALL_PREFIX="${{ github.workspace }}/whisper-install"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build whisper-build --config Release --parallel 2
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --install whisper-build --config Release
+      - name: Obtain ONNX Runtime SDK
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/microsoft/onnxruntime/releases/download/v1.22.0/onnxruntime-win-x64-1.22.0.zip -OutFile ort.zip
+          Expand-Archive ort.zip -DestinationPath ort
+      - name: Build enabled engine
+        shell: pwsh
+        run: |
+          $ort = Join-Path $PWD 'ort/onnxruntime-win-x64-1.22.0'
+          cmake -S voice-engine -B voice-enabled -A x64 -DDNMS_WITH_WHISPER=ON -DDNMS_WITH_ONNX=ON "-DCMAKE_PREFIX_PATH=$PWD/whisper-install" "-DONNX_INCLUDE_DIR=$ort/include" "-DONNX_LIBRARY=$ort/lib/onnxruntime.lib"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build voice-enabled --config Release --parallel 2
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item "$ort/lib/*.dll" voice-enabled/Release/
+          ctest --test-dir voice-enabled -C Release --output-on-failure
+      - name: Package enabled preview
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path enabled-package
+          Copy-Item voice-enabled/Release/dnms_voice.exe,voice-enabled/Release/*.dll enabled-package/
+          Copy-Item voice-agent/*.py,voice-agent/*.md,voice-agent/install.ps1 enabled-package/
+          Copy-Item whisper-src/LICENSE enabled-package/WHISPER-LICENSE.txt
+          Copy-Item ort/onnxruntime-win-x64-1.22.0/LICENSE enabled-package/ONNX-LICENSE.txt
+          Get-ChildItem enabled-package -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $([IO.Path]::GetFileName($_.Path))" } | Set-Content enabled-package/SHA256SUMS.txt
+          Compress-Archive -Path enabled-package/* -DestinationPath dnms-voice-enabled.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dnms-voice-enabled
+          path: dnms-voice-enabled.zip
