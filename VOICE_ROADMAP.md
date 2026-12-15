@@ -1,0 +1,36 @@
+# DNMS Voice Agent 2.0 開発レジュメ
+
+Windows優先。既存README/AGENTSの目標を維持する。完了は実装と検証の両方を要する。
+
+- [ ] V01 C++20/CMake基盤
+- [ ] V02 GitHub Actionsビルド
+- [ ] V03 Style-Bert-VITS2 API
+- [ ] V04 発言読み上げ
+- [ ] V05 NPC別設定
+- [ ] V06 人格連動
+- [ ] V07 WASAPI
+- [ ] V08 whisper.cpp
+- [ ] V09 Silero VAD
+- [ ] V10 RNNoise
+- [ ] V11 OpenRouter streaming
+- [ ] V12 並列処理
+- [ ] V13 割り込み
+- [ ] V14 ChatRoom通話
+- [ ] V15 仮想音声
+- [ ] V16 LINE通話
+- [ ] V17 X通話
+- [ ] V18 着信・発信
+- [ ] V19 記憶/MIP
+- [ ] V20 ドリーミング同期
+- [ ] V21 ONNX C++
+- [ ] V22 INT8
+- [ ] V23 モデル取得
+- [ ] V24 24人モデル共有
+- [ ] V25 グループ通話
+- [ ] V26 インストーラー
+- [ ] V27 障害復旧
+- [ ] V28 性能測定
+- [ ] V29 Android
+- [ ] V30 Release
+
+目標: 応答1–2秒、停止100ms以内、ソース5MB以下、EXE10MB以下、モデル込み800MB以下、RAM1.5GB以下。未計測。LINE/X実機確認と相手へのAI明示・同意を必須とする。
