@@ -1,3 +1,6 @@
+#include "sse.hpp"
+#include "work_queue.hpp"
+#include <thread>
 #include "noise.hpp"
 #include "vad.hpp"
 #include <charconv>
@@ -34,6 +37,14 @@ int main(int argc, char** argv) {
 #else
         if(noise.process(silence))return 1;
 #endif
+        SseParser parser;std::string events;
+        auto emit=[&](const std::string& value){events+=value+"|";};
+        parser.feed("data: hel",emit);parser.feed("lo\r\n\r\ndata: [DONE]\n\n",emit);
+        if(events!="hello|[DONE]|")return 1;
+        WorkQueue<int,2> queue;int total=0;
+        std::thread worker([&]{while(auto value=queue.pop())total+=*value;});
+        bool pushed=queue.push(2)&&queue.push(3);queue.close();worker.join();
+        if(!pushed||total!=5||queue.push(4))return 1;
         SpeechEndpoint vad;
         if(vad.update(0.8f)!=SpeechEvent::none || vad.update(0.8f)!=SpeechEvent::none || vad.update(0.8f)!=SpeechEvent::start)return 1;
         for(int i=0;i<11;++i)if(vad.update(0.1f)!=SpeechEvent::none)return 1;
