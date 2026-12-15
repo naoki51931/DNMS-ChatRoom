@@ -12,3 +12,5 @@ build-dictionary.mjs
 reasoning.ts
 
 generation.ts
+
+/voice-models/
