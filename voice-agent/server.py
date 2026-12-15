@@ -6,7 +6,9 @@ import subprocess
 import tempfile
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from threading import Lock
+from threading import Lock, Event
+import re
+import time
 from tts import synthesize
 
 def serve():
@@ -15,6 +17,33 @@ def serve():
         raise SystemExit("Set DNMS_VOICE_TOKEN (32+ characters)")
     origins={"http://127.0.0.1:5173","http://localhost:5173"}
     operation=Lock()
+    state_lock=Lock()
+    cancelled={}
+    def run_capture(command,timeout,event):
+        with subprocess.Popen(command,stdout=subprocess.PIPE,stderr=subprocess.PIPE) as proc:
+            deadline=time.monotonic()+timeout
+            try:
+                while True:
+                    if event.is_set(): raise InterruptedError('Capture cancelled')
+                    remaining=deadline-time.monotonic()
+                    if remaining<=0: raise TimeoutError('Capture timeout')
+                    try:
+                        stdout,stderr=proc.communicate(timeout=min(.1,remaining))
+                        if event.is_set(): raise InterruptedError('Capture cancelled')
+                        if proc.returncode: raise RuntimeError('Capture failed')
+                        return stdout
+                    except subprocess.TimeoutExpired: pass
+            finally:
+                if proc.poll() is None: proc.kill();proc.communicate()
+    def event_for(key):
+        with state_lock:
+            now=time.monotonic()
+            for k,(stamp,_) in list(cancelled.items()):
+                if now-stamp>300: del cancelled[k]
+            if key not in cancelled:
+                if len(cancelled)>=2048: raise ValueError('Too many capture IDs')
+                cancelled[key]=(now,Event())
+            return cancelled[key][1]
     class Handler(BaseHTTPRequestHandler):
         timeout=15
         def log_message(self,*args):
@@ -39,8 +68,18 @@ def serve():
             self.send_header("Access-Control-Allow-Headers","Content-Type, Authorization")
             self.end_headers()
         def do_POST(self):
-            if self.path not in {"/speak","/listen","/health","/external-check"} or self.headers.get("Origin") not in origins or not hmac.compare_digest(self.headers.get("Authorization",""),"Bearer "+token):
+            if self.path not in {"/speak","/listen","/health","/external-check","/cancel"} or self.headers.get("Origin") not in origins or not hmac.compare_digest(self.headers.get("Authorization",""),"Bearer "+token):
                 self.reply(403); return
+            if self.path=="/cancel":
+                try:
+                    n=int(self.headers.get('Content-Length','0'))
+                    if not 0<n<=1024: raise ValueError()
+                    key=json.loads(self.rfile.read(n))['capture_id']
+                    if not isinstance(key,str) or not re.fullmatch(r'[a-f0-9-]{36}',key): raise ValueError()
+                    event_for(key).set()
+                    self.reply(200,b'{"cancelled":true}', 'application/json')
+                except (ValueError,KeyError,TypeError): self.reply(400)
+                return
             if not operation.acquire(blocking=False):
                 self.reply(409,b"Voice engine busy"); return
             try:
@@ -60,6 +99,10 @@ def serve():
                     self.reply(200,json.dumps({"tts":True,"wav_bytes":len(audio)}).encode(),"application/json")
                     return
                 if self.path=="/listen":
+                    key=data.get("capture_id")
+                    if not isinstance(key,str) or not re.fullmatch(r"[a-f0-9-]{36}",key): raise ValueError()
+                    event=event_for(key)
+                    if event.is_set(): raise InterruptedError()
                     engine=os.environ.get("DNMS_VOICE_ENGINE")
                     model=os.environ.get("DNMS_WHISPER_MODEL")
                     if not engine or not model: raise RuntimeError("Missing engine/model")
@@ -70,15 +113,17 @@ def serve():
                         endpoint=os.environ.get("DNMS_CAPTURE_ENDPOINT")
                         if data.get("external") is True and not endpoint: raise ValueError("External capture endpoint required")
                         if endpoint: command.append(endpoint)
-                        subprocess.run(command,check=True,timeout=17,capture_output=True)
+                        run_capture(command,17,event)
                         if Path(pcm).stat().st_size==0:
                             self.reply(200,b'{"text":""}',"application/json")
                             return
-                        result=subprocess.run([engine,"--transcribe-pcm",model,pcm],check=True,timeout=60,capture_output=True)
-                    self.reply(200,json.dumps({"text":result.stdout.decode("utf-8").strip()},ensure_ascii=False).encode("utf-8"),"application/json; charset=utf-8")
+                        result=run_capture([engine,"--transcribe-pcm",model,pcm],60,event)
+                    self.reply(200,json.dumps({"text":result.decode("utf-8").strip()},ensure_ascii=False).encode("utf-8"),"application/json; charset=utf-8")
                     return
                 audio=synthesize(data["text"],speed=float(data.get("speed",1)),style=data.get("style","Neutral"),port=int(os.environ.get("DNMS_TTS_PORT","5000")))
                 self.reply(200,audio,"audio/wav")
+            except InterruptedError:
+                self.reply(409,b"Capture cancelled")
             except (ValueError,KeyError,TypeError):
                 self.reply(400,b"Invalid request")
             except Exception:
