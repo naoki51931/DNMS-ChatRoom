@@ -21,9 +21,11 @@ export async function readingFor(text:string,context=''):Promise<string>{
  await put({key,text,reading,context,dictionarySignature});return reading;})();
  pending.set(key,task);try{return await task;}finally{pending.delete(key);}
 }
-export async function migrateReadings(texts:string[],progress:(done:number,total:number)=>void){
- const unique=[...new Set(texts.filter(Boolean))];let done=0;
- for(const text of unique){await readingFor(text);progress(++done,unique.length);}
+export async function migrateReadings(texts:(string|{text:string;context:string})[],progress:(done:number,total:number)=>void){
+ const unique=new Map<string,{text:string;context:string}>();
+ for(const item of texts){const entry=typeof item==='string'?{text:item,context:''}:item;if(entry.text.trim()){entry.context=entry.context.slice(-1500);unique.set(JSON.stringify([entry.text,entry.context]),entry);}}
+ let done=0;progress(0,unique.size);
+ for(const {text,context} of unique.values()){const key=JSON.stringify([text,context]);if(!await get(key))await readingFor(text,context);progress(++done,unique.size);}
 }
 
 export async function editReading(text:string,context:string,reading:string){
