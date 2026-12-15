@@ -1,2 +1,5 @@
 # V17 X audio call — manual trial
 Use a supported X client with audio calling available to the account. Verify actual client support before proceeding. Reuse the two independent virtual cables in LINE_SETUP.md: remote audio to cable A, NPC audio via cable B. Configure the browser output and DNMS_CAPTURE_ENDPOINT explicitly; verify isolation before calling. If the X client cannot select separate endpoints, stop the trial. Disclose AI participation and obtain consent before transcription or memory storage. Start and end the X call manually. No automatic dialing, answering, or X call detection implemented. Real call not tested.
+
+## Shared external call mode
+Select external call and X in ChatRoom, confirm partner consent, configure both virtual cable routes, disable automatic interruption, and start the X call manually. End ChatRoom before disconnecting X. The selector shares the LINE audio bridge; it does not control X or detect its call state. Actual X audio routing and client support remain unverified.
