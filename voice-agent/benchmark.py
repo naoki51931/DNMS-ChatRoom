@@ -12,7 +12,7 @@ def main():
     token=os.environ["DNMS_VOICE_TOKEN"]
     values=[]
     for _ in range(args.runs):
-        request=Request("http://127.0.0.1:8765/speak",data=json.dumps({"text":"こんにちは。今日はいい天気ですね。","speed":1,"style":"Neutral"}).encode(),headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"})
+        request=Request("http://127.0.0.1:8765/speak",data=json.dumps({"text":"こんにちは。今日はいい天気ですね。","speed":1,"style":"Neutral"}).encode(),headers={"Authorization":"Bearer "+token,"Content-Type":"application/json","Origin":"http://127.0.0.1:5173"})
         start=time.perf_counter()
         with urlopen(request,timeout=40) as response:
             first=response.read(1)
