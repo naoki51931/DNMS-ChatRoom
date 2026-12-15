@@ -123,3 +123,36 @@ G01 全CI確認・修正、G02 Windows音声エンジン配布、G03 インス�
 ## ふりがな・誤読対策（2026-12-16 開発プレビュー）
 [開発レジュメ](voice-agent/READING_ROADMAP.md) R01–R15に着手。NPC発言の原文・読み・直前文脈をIndexedDBに保存し、音声設定から手動修正、共通辞書編集、JSON出力・追加型復元を行う。既存履歴は一括追加ボタンで未登録分のみ変換し、停止・再開と件数上限（既定100件）に対応する。AI変換は外部APIを使用し料金が発生し得る。PC音声APIには原文と読みを渡し、Androidブラウザでは端末標準音声を使用する。
 ChatRoom CI 49585618205、Pages 49585618135 は成功。未完了：金額上限、旧DB移行・出力の完全性、発言IDによる識別、実アーカイブ検証、音素・アクセント実測、Android APK・LINE/X実通話、端末間同期。正式版ではなくプレビューとする。
+
+
+## 奈央（nao）音声モデルのPC導入（2026-12-16）
+
+[nao-voice-model.zip を Google Drive から取得](https://drive.google.com/file/d/1OXquLSf1yL7UwuttnZIgm0L6Nx9MfHrP/view?usp=drive_link)（約273 MB）。利用・再配布は音声素材とモデルの許諾範囲内に限る。アクセス権が必要な場合は所有者に申請する。
+
+1. WindowsにGit、Node.js 22、Minicondaを用意する。ChatRoomを `$HOME\DNMS-ChatRoom` に取得し、`npm install` を実行する。
+2. Style-Bert-VITS2を導入する（[公式リポジトリ・導入手順](https://github.com/litagin02/Style-Bert-VITS2)）。Python 3.10の専用conda環境 `sbv2` を使用し、公式手順に従って依存関係と日本語BERT等を初期化する。CPU対応のPyTorchを使用する。
+3. ZIPをダウンロードし、`$HOME\DNMS-ChatRoom\voice-models` に展開する。最終配置は以下の通り。
+
+```text
+voice-models/
+  nao/
+    nao.safetensors
+    config.json
+    style_vectors.npy
+```
+
+4. PowerShell 1で音声サーバーを起動する。
+
+```powershell
+conda activate sbv2; cd "$HOME\Style-Bert-VITS2"; $env:CUDA_VISIBLE_DEVICES="-1"; python server_fastapi.py --cpu --dir "$HOME\DNMS-ChatRoom\voice-models"
+```
+
+5. PowerShell 2でChatRoomを起動する。
+
+```powershell
+cd "$HOME\DNMS-ChatRoom"; git pull; $env:DNMS_PC_AGENT="1"; npm.cmd run dev -- --host 127.0.0.1 --port 5173 --strictPort --open
+```
+
+6. NPC発言のスピーカーボタンを押す。通常のローカル読み上げはトークン不要。モデル一覧は `Invoke-RestMethod "http://127.0.0.1:5000/models/info"` で確認する。音声APIはローカル利用に限定し、外部公開しない。
+
+既存PCでCPU音声再生を確認済み。別PCへの新規導入、ZIP内部、共有先からのダウンロードは未検証。GitHub Pages単体でのモデル推論には非対応。モデルはGitにコミットしない。
