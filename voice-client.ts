@@ -53,6 +53,27 @@ export async function chooseVoiceOutput(){
   localStorage.setItem(outputKey,index===0?'':devices[index-1].deviceId);
 }
 export async function hasVoiceOutput(){const id=localStorage.getItem(outputKey);if(!id||!navigator.mediaDevices?.enumerateDevices)return false;try{const devices=await navigator.mediaDevices.enumerateDevices();const audio=new Audio() as HTMLAudioElement & {setSinkId?:(id:string)=>Promise<void>};if(!devices.some(d=>d.kind==='audiooutput'&&d.deviceId===id)||!audio.setSinkId)return false;await audio.setSinkId(id);return true;}catch{return false;}}
+let acousticRef:{audio:HTMLAudioElement;levels:number[]}|undefined;
+let acousticMatchUntil=0;
+export function isAcousticEcho(){return Date.now()<acousticMatchUntil;}
+export async function monitorAcousticEcho(signal:AbortSignal){
+ const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+ const ctx=new AudioContext();const analyser=ctx.createAnalyser();analyser.fftSize=1024;ctx.createMediaStreamSource(stream).connect(analyser);
+ const samples=new Float32Array(1024),history:number[]=[];let timer:ReturnType<typeof setInterval>|undefined;
+ const close=()=>{clearInterval(timer);stream.getTracks().forEach(t=>t.stop());void ctx.close().catch(()=>{});acousticMatchUntil=0;};
+ if(signal.aborted){close();return;}signal.addEventListener('abort',close,{once:true});
+ try{await ctx.resume();if(signal.aborted)return;timer=setInterval(()=>{
+ const ref=acousticRef;if(!ref||ref.audio.paused){history.length=0;return;}
+ analyser.getFloatTimeDomainData(samples);history.push(Math.sqrt(samples.reduce((a,b)=>a+b*b,0)/samples.length));if(history.length>20)history.shift();if(history.length<20)return;
+ const mean=history.reduce((a,b)=>a+b,0)/20;if(mean<.004)return;
+ const end=Math.floor(ref.audio.currentTime*50);let best=0;
+ for(let lag=0;lag<=25;lag++){const start=end-lag-19;if(start<0||start+20>ref.levels.length)continue;const x=ref.levels.slice(start,start+20),m=x.reduce((a,b)=>a+b,0)/20;let xy=0,xx=0,yy=0;for(let i=0;i<20;i++){const a=x[i]-m,b=history[i]-mean;xy+=a*b;xx+=a*a;yy+=b*b;}if(xx>1e-6&&yy>1e-6)best=Math.max(best,xy/Math.sqrt(xx*yy));}
+ if(best>.94)acousticMatchUntil=Date.now()+250;
+ },20);}catch(e){close();throw e;}
+}
+async function setAcousticReference(blob:Blob,audio:HTMLAudioElement){
+ const ctx=new AudioContext();try{const decoded=await ctx.decodeAudioData(await blob.arrayBuffer());const x=decoded.getChannelData(0),step=Math.max(1,Math.round(decoded.sampleRate/50)),levels:number[]=[];for(let p=0;p<x.length;p+=step){let sum=0;const end=Math.min(p+step,x.length);for(let i=p;i<end;i++)sum+=x[i]*x[i];levels.push(Math.sqrt(sum/(end-p)));}acousticRef={audio,levels};}finally{await ctx.close();}
+}
 const clipText=new WeakMap<Blob,string[]>();
 let echoTexts:string[]=[],echoUntil=0;
 const normEcho=(s:string)=>s.normalize('NFKC').toLowerCase().replace(/[\p{P}\p{Z}\s]/gu,'').replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-96));
@@ -130,6 +151,6 @@ export async function playPreparedVoice(blob:Blob,signal:AbortSignal){
   if(sink){const routed=audio as HTMLAudioElement & {setSinkId?:(id:string)=>Promise<void>};if(!routed.setSinkId)throw Error('出力先指定非対応');await routed.setSinkId(sink);}
   controller.signal.throwIfAborted();
   const done=new Promise<boolean>(resolve=>{audio.onended=()=>resolve(true);audio.onerror=audio.onpause=()=>resolve(false);controller.signal.addEventListener('abort',()=>{audio.pause();resolve(false);},{once:true});timer=setTimeout(()=>{controller.abort();resolve(false);},180000);});
-  markVoiceEcho(...(clipText.get(blob)??[]));await audio.play();if(!await done&&!signal.aborted)console.warn('[DNMS voice] 通話音声クリップ中断',new Date().toISOString(),audio.error);
- }finally{echoUntil=Date.now()+1500;preparedActive=false;clearTimeout(timer);signal.removeEventListener('abort',abort);audio.pause();URL.revokeObjectURL(url);if(current===audio)current=undefined;if(pending===controller)pending=undefined;}
+  markVoiceEcho(...(clipText.get(blob)??[]));await setAcousticReference(blob,audio).catch(console.warn);controller.signal.throwIfAborted();await audio.play();if(!await done&&!signal.aborted)console.warn('[DNMS voice] 通話音声クリップ中断',new Date().toISOString(),audio.error);
+ }finally{if(acousticRef?.audio===audio)acousticRef=undefined;echoUntil=Date.now()+1500;preparedActive=false;clearTimeout(timer);signal.removeEventListener('abort',abort);audio.pause();URL.revokeObjectURL(url);if(current===audio)current=undefined;if(pending===controller)pending=undefined;}
 }
