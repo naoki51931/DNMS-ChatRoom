@@ -1,5 +1,5 @@
 import {stopVoice,chooseVoiceOutput} from './voice-client.ts';
-export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,signal:AbortSignal)=>Promise<void>){
+export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,signal:AbortSignal,remember:boolean)=>Promise<void>){
  const panel=document.createElement('details'),title=document.createElement('summary');
  title.textContent='音声通話（試験版）';
  const token=document.createElement('input');token.type='password';token.placeholder='ローカル音声トークン';
@@ -8,12 +8,13 @@ export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,
  const start=document.createElement('button'),end=document.createElement('button'),send=document.createElement('button'),status=document.createElement('span');
  for(const b of [start,end,send])b.type='button';
  start.textContent='通話開始';end.textContent='通話終了';send.textContent='発話送信';
+ const consent=document.createElement('input');consent.type='checkbox';const consentLabel=document.createElement('label');consentLabel.append(consent,document.createTextNode(' 通話内容を会話履歴・記憶に保存（既存の同期設定も適用）'));
  let session:AbortController|undefined,busy=false;
- function refresh(){listen.disabled=!session||busy;start.disabled=!!session||busy;end.disabled=!session;send.disabled=!session||busy;input.disabled=!session;}
+ function refresh(){consent.disabled=!!session||busy;listen.disabled=!session||busy;start.disabled=!!session||busy;end.disabled=!session;send.disabled=!session||busy;input.disabled=!session;}
  start.onclick=()=>{if(token.value.length<32){status.textContent='トークンを入力してください';return;}session=new AbortController();status.textContent='通話開始（録音ボタンで発話）';refresh();};
  end.onclick=()=>{session?.abort();session=undefined;stopVoice();status.textContent='通話終了';refresh();};
- send.onclick=async()=>{const s=session,text=input.value.trim();if(!s||busy||!text)return;busy=true;refresh();status.textContent='応答待ち';try{await reply(text,token.value,s.signal);if(session===s){input.value='';status.textContent='応答完了';}}catch(e){if(session===s)status.textContent=String(e);}finally{busy=false;refresh();}};
+ send.onclick=async()=>{const s=session,text=input.value.trim();if(!s||busy||!text)return;busy=true;refresh();status.textContent='応答待ち';try{await reply(text,token.value,s.signal,consent.checked);if(session===s){input.value='';status.textContent='応答完了';}}catch(e){if(session===s)status.textContent=String(e);}finally{busy=false;refresh();}};
  listen.onclick=async()=>{const s=session;if(!s||busy)return;busy=true;refresh();stopVoice();status.textContent='5秒録音・認識中';try{const res=await fetch('http://127.0.0.1:8765/listen',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token.value},body:'{}',signal:s.signal});if(!res.ok)throw Error('音声認識 HTTP '+res.status);const data=await res.json();if(session===s){if(typeof data.text!=='string')throw Error('認識結果が不正です');input.value=data.text;status.textContent='認識完了・確認して送信';}}catch(e){if(session===s)status.textContent=String(e);}finally{busy=false;refresh();}};
  const output=document.createElement('button');output.type='button';output.textContent='音声出力先設定';output.onclick=()=>{if(session||busy){status.textContent='通話終了後に変更してください';return;}void chooseVoiceOutput().then(()=>{status.textContent='出力先設定を確認しました';}).catch(e=>{status.textContent=String(e);});};
- panel.append(title,token,output,start,end,listen,input,send,status);host.before(panel);refresh();
+ panel.append(title,token,consentLabel,output,start,end,listen,input,send,status);host.before(panel);refresh();
 }
