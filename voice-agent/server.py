@@ -5,7 +5,8 @@ import hmac
 import subprocess
 import tempfile
 from pathlib import Path
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Lock
 from tts import synthesize
 
 def serve():
@@ -13,7 +14,9 @@ def serve():
     if len(token)<32:
         raise SystemExit("Set DNMS_VOICE_TOKEN (32+ characters)")
     origins={"http://127.0.0.1:5173","http://localhost:5173"}
+    operation=Lock()
     class Handler(BaseHTTPRequestHandler):
+        timeout=15
         def log_message(self,*args):
             pass
         def reply(self,status,data=b"",kind="text/plain"):
@@ -38,6 +41,8 @@ def serve():
         def do_POST(self):
             if self.path not in {"/speak","/listen","/health","/external-check"} or self.headers.get("Origin") not in origins or not hmac.compare_digest(self.headers.get("Authorization",""),"Bearer "+token):
                 self.reply(403); return
+            if not operation.acquire(blocking=False):
+                self.reply(409,b"Voice engine busy"); return
             try:
                 n=int(self.headers.get("Content-Length","0"))
                 if not 0<n<=16000: raise ValueError()
@@ -78,6 +83,8 @@ def serve():
                 self.reply(400,b"Invalid request")
             except Exception:
                 self.reply(502,b"Voice engine unavailable")
-    HTTPServer(("127.0.0.1",8765),Handler).serve_forever()
+            finally:
+                operation.release()
+    ThreadingHTTPServer(("127.0.0.1",8765),Handler).serve_forever()
 if __name__=="__main__":
     serve()
