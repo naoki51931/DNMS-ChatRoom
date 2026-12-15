@@ -52,10 +52,14 @@ def serve():
                     if not engine or not model: raise RuntimeError("Missing engine/model")
                     with tempfile.TemporaryDirectory() as folder:
                         pcm=str(Path(folder)/"capture.pcm")
-                        command=[engine,"--record-pcm",pcm,"5"]
+                        detect=data.get("endpoint_detection") is True
+                        command=[engine,"--record-utterance" if detect else "--record-pcm",pcm,"10" if detect else "5"]
                         endpoint=os.environ.get("DNMS_CAPTURE_ENDPOINT")
                         if endpoint: command.append(endpoint)
-                        subprocess.run(command,check=True,timeout=12,capture_output=True)
+                        subprocess.run(command,check=True,timeout=17,capture_output=True)
+                        if Path(pcm).stat().st_size==0:
+                            self.reply(200,b'{"text":""}',"application/json")
+                            return
                         result=subprocess.run([engine,"--transcribe-pcm",model,pcm],check=True,timeout=60,capture_output=True)
                     self.reply(200,json.dumps({"text":result.stdout.decode("utf-8").strip()},ensure_ascii=False).encode("utf-8"),"application/json; charset=utf-8")
                     return
