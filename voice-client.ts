@@ -1,3 +1,13 @@
+const outputKey='dnms.voice.output';
+export async function chooseVoiceOutput(){
+  if(!navigator.mediaDevices?.enumerateDevices)throw Error('音声デバイス選択非対応');
+  const devices=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audiooutput'&&d.deviceId);
+  const choice=prompt('出力先番号（0:既定）\n'+devices.map((d,i)=>String(i+1)+': '+(d.label||d.deviceId)).join('\n'),'0');
+  if(choice===null)return;
+  const index=Number(choice);
+  if(!Number.isInteger(index)||index<0||index>devices.length)throw Error('無効な出力先');
+  localStorage.setItem(outputKey,index===0?'':devices[index-1].deviceId);
+}
 let current: HTMLAudioElement | undefined;
 let pending: AbortController | undefined;
 export function stopVoice() {
@@ -20,7 +30,14 @@ export async function speakVoice(text:string, token:string, speed=1, style='Neut
     audio.addEventListener('ended',cleanup,{once:true});
     audio.addEventListener('pause',cleanup,{once:true});
     audio.addEventListener('error',cleanup,{once:true});
+    const sink=localStorage.getItem(outputKey);
+    if(sink){
+      const routed=audio as HTMLAudioElement & {setSinkId?:(id:string)=>Promise<void>};
+      if(!routed.setSinkId)throw Error('出力先指定非対応');
+      await routed.setSinkId(sink);
+    }
+    if(controller.signal.aborted||current!==audio){cleanup();return;}
     await audio.play();
-  }catch(e){if(url)URL.revokeObjectURL(url);if(!controller.signal.aborted)throw e;}
+  }catch(e){if(url){URL.revokeObjectURL(url);if(current?.src===url){current.pause();current=undefined;}}if(!controller.signal.aborted)throw e;}
   finally{clearTimeout(timer);if(pending===controller)pending=undefined;}
 }
