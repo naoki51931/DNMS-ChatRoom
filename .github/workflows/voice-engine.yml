@@ -1,9 +1,9 @@
 name: Voice engine CI
 on:
   push:
-    paths: ['voice-engine/**', '.github/workflows/voice-engine.yml']
+    paths: ['voice-engine/**', 'voice-agent/**', '.github/workflows/voice-engine.yml']
   pull_request:
-    paths: ['voice-engine/**', '.github/workflows/voice-engine.yml']
+    paths: ['voice-engine/**', 'voice-agent/**', '.github/workflows/voice-engine.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,3 +18,12 @@ jobs:
       - run: cmake -S voice-engine -B voice-engine/build
       - run: cmake --build voice-engine/build --config Release
       - run: ctest --test-dir voice-engine/build -C Release --output-on-failure
+
+  tts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m unittest discover -s voice-agent -p 'test_*.py'
