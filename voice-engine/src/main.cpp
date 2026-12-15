@@ -13,7 +13,9 @@ public:
 };
 int probe_capture();
 int probe_stt(const char* model);
+int transcribe_pcm(const char*,const char*);
 int main(int argc, char** argv) {
+    if(argc==4 && std::string_view(argv[1])=="--transcribe-pcm") return transcribe_pcm(argv[2],argv[3]);
     if(argc==2 && std::string_view(argv[1])=="--probe-capture") return probe_capture();
     if(argc==3 && std::string_view(argv[1])=="--probe-stt") return probe_stt(argv[2]);
     if (argc == 2 && std::string_view(argv[1]) == "--self-test") {
