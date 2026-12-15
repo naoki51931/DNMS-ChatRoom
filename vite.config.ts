@@ -1,3 +1,4 @@
+import {randomBytes} from 'node:crypto';
 import {mkdirSync,appendFileSync,writeFileSync} from 'node:fs';
 import {defineConfig} from 'vite';
 import {execFile,spawn} from 'node:child_process';
@@ -26,6 +27,25 @@ export default defineConfig({plugins:[{name:'dnms-android-screen',configureServe
  }catch(e){res.statusCode=502;res.end(String(e));}
  });
  if(process.env.DNMS_PC_AGENT!=='1')return;
+ const voiceToken=randomBytes(32).toString('hex');
+ let bridge:ReturnType<typeof spawn>|undefined;
+ server.httpServer?.once('close',()=>bridge?.kill());
+ server.middlewares.use('/__dnms/voice/control',async(req,res)=>{
+ const host=req.headers.host??'';
+ if(req.method!=='POST'||req.headers['x-dnms-voice']!=='1'||!/^(127\.0\.0\.1|localhost):5173$/.test(host)||req.headers.origin!=='http://'+host){res.statusCode=403;res.end();return;}
+ try{
+ const action=(req.url??'').split('?')[0];
+ if(!['/listen','/cancel','/external-check'].includes(action))throw Error('Invalid voice action');
+ let raw='';for await(const chunk of req){raw+=chunk;if(raw.length>16000)throw Error('Request too large');}
+ if(!bridge){
+ const child=spawn(process.env.DNMS_VOICE_PYTHON||'python',[join(process.cwd(),'voice-agent','server.py')],{env:{...process.env,DNMS_VOICE_TOKEN:voiceToken},stdio:'ignore'});
+ bridge=child;child.on('error',()=>{if(bridge===child)bridge=undefined;});child.on('exit',()=>{if(bridge===child)bridge=undefined;});
+ await new Promise(resolve=>setTimeout(resolve,1500));
+ }
+ const upstream=await fetch('http://127.0.0.1:8765'+action,{method:'POST',headers:{Origin:'http://'+host,Authorization:'Bearer '+voiceToken,'Content-Type':'application/json'},body:raw,signal:AbortSignal.timeout(180000),redirect:'error'});
+ res.statusCode=upstream.status;res.setHeader('Content-Type',upstream.headers.get('content-type')||'text/plain');res.setHeader('Cache-Control','no-store');res.end(await upstream.text());
+ }catch(e){res.statusCode=502;res.end(String(e));}
+ });
 
  server.middlewares.use('/__dnms/browser/read',async(req,res)=>{
  const host=req.headers.host??'';
