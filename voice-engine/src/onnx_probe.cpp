@@ -17,11 +17,17 @@ int probe_onnx(const char* path){
         Ort::AllocatorWithDefaultOptions allocator;
         for(size_t i=0;i<session.GetInputCount();++i){
             auto name=session.GetInputNameAllocated(i,allocator);
-            std::cout<<"input: "<<name.get()<<"\n";
+            auto info=session.GetInputTypeInfo(i).GetTensorTypeAndShapeInfo();
+            std::cout<<"input: "<<name.get()<<" dtype="<<info.GetElementType()<<" shape=";
+            for(auto dim:info.GetShape())std::cout<<dim<<",";
+            std::cout<<"\n";
         }
         for(size_t i=0;i<session.GetOutputCount();++i){
             auto name=session.GetOutputNameAllocated(i,allocator);
-            std::cout<<"output: "<<name.get()<<"\n";
+            auto info=session.GetOutputTypeInfo(i).GetTensorTypeAndShapeInfo();
+            std::cout<<"output: "<<name.get()<<" dtype="<<info.GetElementType()<<" shape=";
+            for(auto dim:info.GetShape())std::cout<<dim<<",";
+            std::cout<<"\n";
         }
         return 0;
     }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}
