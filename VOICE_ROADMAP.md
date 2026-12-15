@@ -2,8 +2,8 @@
 
 Windows優先。既存README/AGENTSの目標を維持する。完了は実装と検証の両方を要する。
 
-- [ ] V01 C++20/CMake基盤
-- [ ] V02 GitHub Actionsビルド
+- [x] V01 C++20/CMake基盤
+- [x] V02 GitHub Actionsビルド
 - [ ] V03 Style-Bert-VITS2 API
 - [ ] V04 発言読み上げ
 - [ ] V05 NPC別設定
@@ -34,3 +34,5 @@ Windows優先。既存README/AGENTSの目標を維持する。完了は実装と
 - [ ] V30 Release
 
 目標: 応答1–2秒、停止100ms以内、ソース5MB以下、EXE10MB以下、モデル込み800MB以下、RAM1.5GB以下。未計測。LINE/X実機確認と相手へのAI明示・同意を必須とする。
+
+進捗: V01/V02 初回Voice engine CI成功（a7da364）。V03 ローカルHTTPアダプターと模擬テスト追加済み。実サーバー接続と新CIは未確認。
