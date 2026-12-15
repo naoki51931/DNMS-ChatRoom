@@ -44,3 +44,6 @@ V07: WASAPI指定時間PCM録音追加。V09: 32ms確率フレームの発話境
 V14–20: 試験通話、指定時間録音、入出力指定、LINE/X手順、状態管理、記憶保存既定ON、最新人格参照を追加。実機通話未検証。V21: ONNX Runtimeオプションとモデル検査。V22: MatMul/Gemmの実験的動的INT8変換ツール。実モデル・音質・速度・ONNX有効ビルド未検証。Python TTSを既定のまま維持。
 
 V23–24: ハッシュ検証付き共有ディスクキャッシュ、初回起動とRAM共有は未接続。V25: 24人発言順管理のみ。V26: Windows基礎ZIP生成。V27–28: キャッシュ復旧テストとTTS HTTP計測ツール。コミット aec893f のChatRoom CI・Voice engine CI・Windows package成功。V29: Android設計と受入条件のみ。V30: 開発プレビュー準備。実機通話、連続STT、ONNX推論、LINE/X自動化、Android実装、正式配布は未完了。30工程の着手は完成を意味しない。
+
+## Phase 2 開発プレビュー（2026-12-15）
+P01–P15全工程着手。正式版ではない。ローカルTTS、発話境界付き録音、順次自動応答、試験的割り込み、LINE/X共通手動音声経路、24人順次返答、汎用ONNX推論、INT8比較、承認付きモデル取得、Android HTTPSブラウザ標準音声、耐久試験ツールを追加。自動着信・発信は許可判定のみ。既定Windows ZIPはWhisper/ONNX無効の基礎ビルドで、モデル・DLL・仮想ケーブルは別途必要。実機通話、専用ONNX合成、Android APK、性能・耐久目標は未検証。GitHub ActionsのZIPは開発用成果物であり正式Releaseではない。CI成功と実機受入を区別する。
