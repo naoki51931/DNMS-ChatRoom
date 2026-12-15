@@ -18,11 +18,24 @@ export default defineConfig({plugins:[{name:'dnms-android-screen',configureServe
  const models=await info.json() as Record<string,{model_path?:string}>;
  const id=Object.keys(models).find(k=>models[k].model_path?.replace(/\\/g,'/').split('/').includes('nao'));
  if(id===undefined)throw Error('nao model not found');
- const query=new URLSearchParams({text,model_id:id,speaker_id:'0',style:'Neutral',language:'JP',length:String(1/speed)});
+ const parts:string[]=[];let part='';
+ for(const ch of text){part+=ch;if(part.length>=80||(/[。！？\n]/.test(ch)&&part.trim().length>=15)){if(part.trim())parts.push(part.trim());part='';}}
+ if(part.trim())parts.push(part.trim());
+ const chunks:Buffer[]=[];let fmt:Buffer|undefined;let total=0;
+ for(const segment of parts){
+ const query=new URLSearchParams({text:segment,model_id:id,speaker_id:'0',style:'Neutral',language:'JP',length:String(1/speed)});
  const audio=await fetch(base+'/voice?'+query,{signal:AbortSignal.timeout(180000),redirect:'error'});
- if(!audio.ok)throw Error('Style-Bert-VITS2 HTTP '+audio.status);
- const bytes=Buffer.from(await audio.arrayBuffer());
- if(bytes.length<44||bytes.length>32*1024*1024||bytes.toString('ascii',0,4)!=='RIFF')throw Error('Invalid WAV');
+ if(!audio.ok)throw Error('Style-Bert-VITS2 HTTP '+audio.status+': '+(await audio.text()).slice(0,500));
+ const wav=Buffer.from(await audio.arrayBuffer());
+ if(wav.length<44||wav.length>32*1024*1024||wav.toString('ascii',0,4)!=='RIFF'||wav.toString('ascii',8,12)!=='WAVE')throw Error('Invalid WAV');
+ let f:Buffer|undefined,d:Buffer|undefined;
+ for(let p=12;p+8<=wav.length;){const n=wav.readUInt32LE(p+4),end=p+8+n;if(end>wav.length)throw Error('Truncated WAV');const tag=wav.toString('ascii',p,p+4);if(tag==='fmt ')f=wav.subarray(p+8,end);if(tag==='data')d=wav.subarray(p+8,end);p=end+(n%2);}
+ if(!f||!d||f.length<16)throw Error('Missing WAV chunks');
+ if(fmt&&!fmt.equals(f))throw Error('WAV format mismatch');fmt=f;total+=d.length;if(total>32*1024*1024)throw Error('Audio too large');chunks.push(d);
+ }
+ if(!fmt||!chunks.length)throw Error('Empty audio');
+ const pad=fmt.length%2, dataPad=total%2;const header=Buffer.alloc(28+fmt.length+pad);header.write('RIFF');header.writeUInt32LE(header.length+total+dataPad-8,4);header.write('WAVEfmt ',8);header.writeUInt32LE(fmt.length,16);fmt.copy(header,20);header.write('data',20+fmt.length+pad);header.writeUInt32LE(total,24+fmt.length+pad);
+ const bytes=Buffer.concat([header,...chunks,Buffer.alloc(dataPad)]);
  res.setHeader('Content-Type','audio/wav');res.setHeader('Cache-Control','no-store');res.end(bytes);
  }catch(e){res.statusCode=502;res.end(String(e));}
  });
