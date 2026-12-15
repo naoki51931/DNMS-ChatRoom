@@ -37,7 +37,10 @@ export async function speakVoice(text:string, token:string, speed=1, style='Neut
       await routed.setSinkId(sink);
     }
     if(controller.signal.aborted||current!==audio){cleanup();return;}
+    const finished=new Promise<void>((resolve,reject)=>{audio.addEventListener('ended',()=>resolve(),{once:true});audio.addEventListener('pause',()=>resolve(),{once:true});audio.addEventListener('error',()=>reject(Error('音声再生失敗')),{once:true});controller.signal.addEventListener('abort',()=>{audio.pause();resolve();},{once:true});});
     await audio.play();
+    clearTimeout(timer);
+    await finished;
   }catch(e){if(url){URL.revokeObjectURL(url);if(current?.src===url){current.pause();current=undefined;}}if(!controller.signal.aborted)throw e;}
   finally{clearTimeout(timer);if(pending===controller)pending=undefined;}
 }
