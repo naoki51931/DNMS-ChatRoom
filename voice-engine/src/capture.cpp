@@ -118,3 +118,19 @@ int list_audio_devices(){
 #else
 int list_audio_devices(){return 1;}
 #endif
+
+#ifdef _WIN32
+int check_capture_endpoint(const wchar_t* endpoint){
+ if(!endpoint||!*endpoint||FAILED(CoInitializeEx(nullptr,COINIT_MULTITHREADED)))return 1;
+ struct Guard{~Guard(){CoUninitialize();}} guard;
+ ComPtr<IMMDeviceEnumerator> enumerator;ComPtr<IMMDevice> device;ComPtr<IMMEndpoint> info;ComPtr<IAudioClient> client;DWORD state=0;EDataFlow flow;
+ if(FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator),nullptr,CLSCTX_ALL,IID_PPV_ARGS(enumerator.GetAddressOf())))||
+ FAILED(enumerator->GetDevice(endpoint,device.GetAddressOf()))||FAILED(device->GetState(&state))||state!=DEVICE_STATE_ACTIVE||
+ FAILED(device.As(&info))||FAILED(info->GetDataFlow(&flow))||flow!=eCapture||
+ FAILED(device->Activate(__uuidof(IAudioClient),CLSCTX_ALL,nullptr,reinterpret_cast<void**>(client.GetAddressOf()))))return 1;
+ WAVEFORMATEX format{};format.wFormatTag=WAVE_FORMAT_PCM;format.nChannels=1;format.nSamplesPerSec=16000;format.wBitsPerSample=16;format.nBlockAlign=2;format.nAvgBytesPerSec=32000;
+ return FAILED(client->Initialize(AUDCLNT_SHAREMODE_SHARED,AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM|AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,1000000,0,&format,nullptr))?1:0;
+}
+#else
+int check_capture_endpoint(const wchar_t*){return 1;}
+#endif
