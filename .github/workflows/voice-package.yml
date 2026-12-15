@@ -20,7 +20,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path package
           Copy-Item voice-build/Release/dnms_voice.exe package/
-          Copy-Item voice-agent/install.ps1,voice-agent/server.py,voice-agent/tts.py,voice-agent/model_cache.py,voice-agent/setup_models.py,voice-agent/benchmark.py,voice-agent/soak_test.py,voice-agent/LINE_SETUP.md,voice-agent/X_SETUP.md,voice-agent/MODEL_CACHE.md,voice-agent/SOAK_TEST.md package/
+          Copy-Item voice-agent/install.ps1,voice-agent/server.py,voice-agent/tts.py,voice-agent/model_cache.py,voice-agent/setup_models.py,voice-agent/stt_worker.py,voice-agent/benchmark.py,voice-agent/soak_test.py,voice-agent/LINE_SETUP.md,voice-agent/X_SETUP.md,voice-agent/MODEL_CACHE.md,voice-agent/SOAK_TEST.md package/
           Get-ChildItem package -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $([IO.Path]::GetFileName($_.Path))" } | Set-Content package/SHA256SUMS.txt
           Compress-Archive -Path package/* -DestinationPath dnms-voice-bootstrap.zip
       - uses: actions/upload-artifact@v4
