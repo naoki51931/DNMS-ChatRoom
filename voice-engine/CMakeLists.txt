@@ -24,3 +24,6 @@ if(DNMS_WITH_RNNOISE)
   target_link_libraries(dnms_voice PRIVATE ${RNNOISE_LIBRARY})
   target_compile_definitions(dnms_voice PRIVATE DNMS_WITH_RNNOISE)
 endif()
+
+find_package(Threads REQUIRED)
+target_link_libraries(dnms_voice PRIVATE Threads::Threads)
