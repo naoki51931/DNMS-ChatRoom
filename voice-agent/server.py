@@ -99,6 +99,8 @@ def serve():
                     model=os.environ.get("DNMS_WHISPER_MODEL")
                     endpoint=os.environ.get("DNMS_CAPTURE_ENDPOINT")
                     if not engine or not model or not endpoint: raise ValueError("External capture endpoint required")
+                    if data.get("channel") not in {"line","x"}: raise ValueError("Invalid external channel")
+                    subprocess.run([engine,"--check-capture",endpoint],check=True,timeout=10,capture_output=True)
                     subprocess.run([engine,"--probe-stt",model],check=True,timeout=30,capture_output=True)
                     self.reply(200,b'{"configured":true}',"application/json")
                     return
@@ -119,7 +121,7 @@ def serve():
                         detect=data.get("endpoint_detection") is True
                         command=[engine,"--record-utterance" if detect else "--record-pcm",pcm,"10" if detect else "5"]
                         endpoint=os.environ.get("DNMS_CAPTURE_ENDPOINT")
-                        if data.get("external") is True and not endpoint: raise ValueError("External capture endpoint required")
+                        if data.get("external") is True and (not endpoint or data.get("channel") not in {"line","x"}): raise ValueError("External capture endpoint required")
                         if endpoint: command.append(endpoint)
                         run_capture(command,17,event)
                         if Path(pcm).stat().st_size==0:
