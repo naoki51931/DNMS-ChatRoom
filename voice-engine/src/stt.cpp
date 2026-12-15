@@ -20,6 +20,10 @@ int probe_stt(const char* model){
 #include <cstdint>
 #include <memory>
 #include <string>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
 #include <sstream>
 #ifdef DNMS_WITH_WHISPER
 static int transcribe_loaded(whisper_context* ctx,const char* input,std::ostream& out){
@@ -58,6 +62,9 @@ int stt_worker(const char* model){
 #ifdef DNMS_WITH_WHISPER
     std::unique_ptr<whisper_context,decltype(&whisper_free)> ctx(whisper_init_from_file_with_params(model,whisper_context_default_params()),whisper_free);
     if(!ctx)return 1;
+    #ifdef _WIN32
+    _setmode(_fileno(stdout),_O_BINARY);
+    #endif
     std::cout<<"READY"<<std::endl;
     std::string path;
     while(std::getline(std::cin,path)){
