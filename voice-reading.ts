@@ -25,3 +25,16 @@ export async function migrateReadings(texts:string[],progress:(done:number,total
  const unique=[...new Set(texts.filter(Boolean))];let done=0;
  for(const text of unique){await readingFor(text);progress(++done,unique.length);}
 }
+
+export async function editReading(text:string,context:string,reading:string){
+ context=context.slice(-1500);const key=JSON.stringify([text,context]);reading=reading.trim();
+ if(!reading||reading.length>Math.max(100,text.length*12)||/[\p{Script=Han}A-Za-z0-9]/u.test(reading))throw Error('かなで入力してください');
+ await pending.get(key)?.catch(()=>{});
+ await put({key,text,reading,context});
+}
+export async function regenerateReading(text:string,context:string){
+ context=context.slice(-1500);const key=JSON.stringify([text,context]);
+ await pending.get(key)?.catch(()=>{});
+ const d=await db();await new Promise<void>((resolve,reject)=>{const t=d.transaction('contextReadings','readwrite');t.objectStore('contextReadings').delete(key);t.oncomplete=()=>resolve();t.onabort=t.onerror=()=>reject(t.error);});
+ return readingFor(text,context);
+}
