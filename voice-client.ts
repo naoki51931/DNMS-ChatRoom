@@ -18,6 +18,7 @@ export function stopVoice() {
 export async function speakVoice(text:string, token:string, speed=1, style='Neutral') {
   stopVoice();
   const controller=new AbortController(); pending=controller;
+  let playbackTimer:ReturnType<typeof setTimeout>|undefined;
   const timer=setTimeout(()=>controller.abort(),35000);
   let url:string|undefined;
   try {
@@ -38,10 +39,10 @@ export async function speakVoice(text:string, token:string, speed=1, style='Neut
       await routed.setSinkId(sink);
     }
     if(controller.signal.aborted||current!==audio){cleanup();return;}
-    const finished=new Promise<void>((resolve,reject)=>{audio.addEventListener('ended',()=>resolve(),{once:true});audio.addEventListener('pause',()=>resolve(),{once:true});audio.addEventListener('error',()=>reject(Error('音声再生失敗')),{once:true});controller.signal.addEventListener('abort',()=>{audio.pause();resolve();},{once:true});});
+    const finished=new Promise<boolean>(resolve=>{audio.addEventListener('ended',()=>resolve(true),{once:true});audio.addEventListener('pause',()=>resolve(false),{once:true});audio.addEventListener('error',()=>resolve(false),{once:true});controller.signal.addEventListener('abort',()=>{audio.pause();resolve(false);},{once:true});playbackTimer=setTimeout(()=>{resolve(false);audio.pause();},180000);});
     await audio.play();
     clearTimeout(timer);
-    await finished;
+    if(!await finished&&!controller.signal.aborted)throw Error('音声再生中断・タイムアウト');
   }catch(e){if(url){URL.revokeObjectURL(url);if(current?.src===url){current.pause();current=undefined;}}if(!controller.signal.aborted)throw e;}
-  finally{clearTimeout(timer);if(pending===controller)pending=undefined;}
+  finally{clearTimeout(timer);clearTimeout(playbackTimer);if(pending===controller)pending=undefined;}
 }
