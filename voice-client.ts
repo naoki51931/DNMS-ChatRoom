@@ -36,7 +36,9 @@ export function stopVoice() {
   pending?.abort(); pending=undefined;
   if(current){current.pause(); current=undefined;}
 }
+let preparedActive=false;
 export async function speakVoice(text:string, token:string, speed=1, style='Neutral', reading?:string) {
+  if(preparedActive){console.warn('[DNMS voice] 通話再生中のため通常再生を保留');return;}
   stopVoice();
   const controller=new AbortController(); pending=controller;
   let playbackTimer:ReturnType<typeof setTimeout>|undefined;
@@ -82,7 +84,7 @@ export async function prepareVoice(text:string,token:string,speed:number,style:s
 export async function playPreparedVoice(blob:Blob,signal:AbortSignal){
  signal.throwIfAborted();stopVoice();
  const controller=new AbortController();pending=controller;
- const url=URL.createObjectURL(blob),audio=new Audio(url);current=audio;
+ const url=URL.createObjectURL(blob),audio=new Audio(url);current=audio;preparedActive=true;
  const abort=()=>controller.abort();signal.addEventListener('abort',abort,{once:true});
  let timer:ReturnType<typeof setTimeout>|undefined;
  try{
@@ -90,6 +92,6 @@ export async function playPreparedVoice(blob:Blob,signal:AbortSignal){
   if(sink){const routed=audio as HTMLAudioElement & {setSinkId?:(id:string)=>Promise<void>};if(!routed.setSinkId)throw Error('出力先指定非対応');await routed.setSinkId(sink);}
   controller.signal.throwIfAborted();
   const done=new Promise<boolean>(resolve=>{audio.onended=()=>resolve(true);audio.onerror=audio.onpause=()=>resolve(false);controller.signal.addEventListener('abort',()=>{audio.pause();resolve(false);},{once:true});timer=setTimeout(()=>{controller.abort();resolve(false);},180000);});
-  await audio.play();if(!await done&&!signal.aborted)throw Error('音声再生中断');
- }finally{clearTimeout(timer);signal.removeEventListener('abort',abort);audio.pause();URL.revokeObjectURL(url);if(current===audio)current=undefined;if(pending===controller)pending=undefined;}
+  await audio.play();if(!await done&&!signal.aborted)console.warn('[DNMS voice] 通話音声クリップ中断',new Date().toISOString(),audio.error);
+ }finally{preparedActive=false;clearTimeout(timer);signal.removeEventListener('abort',abort);audio.pause();URL.revokeObjectURL(url);if(current===audio)current=undefined;if(pending===controller)pending=undefined;}
 }
