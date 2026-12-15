@@ -19,8 +19,9 @@ int probe_stt(const char* model){
 #include <vector>
 #include <cstdint>
 #include <memory>
-int transcribe_pcm(const char* model,const char* input){
+#include <string>
 #ifdef DNMS_WITH_WHISPER
+static int transcribe_loaded(whisper_context* ctx,const char* input){
     std::ifstream in(input,std::ios::binary|std::ios::ate);
     if(!in)return 1;
     const auto size=static_cast<std::streamoff>(in.tellg());
@@ -33,18 +34,40 @@ int transcribe_pcm(const char* model,const char* input){
         int v=bytes[2*i]+256*bytes[2*i+1];
         samples[i]=(v>=32768?v-65536:v)/32768.0f;
     }
-    std::unique_ptr<whisper_context,decltype(&whisper_free)> ctx(
-        whisper_init_from_file_with_params(model,whisper_context_default_params()),whisper_free);
-    if(!ctx)return 1;
     auto params=whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
     params.language="ja"; params.print_progress=false; params.print_realtime=false;
     params.print_timestamps=false; params.translate=false;
-    if(whisper_full(ctx.get(),params,samples.data(),static_cast<int>(samples.size()))!=0)return 1;
-    for(int i=0;i<whisper_full_n_segments(ctx.get());++i)
-        std::cout<<whisper_full_get_segment_text(ctx.get(),i);
+    if(whisper_full(ctx,params,samples.data(),static_cast<int>(samples.size()))!=0)return 1;
+    for(int i=0;i<whisper_full_n_segments(ctx);++i)
+        std::cout<<whisper_full_get_segment_text(ctx,i);
     std::cout<<"\n";return 0;
+}
+#endif
+int transcribe_pcm(const char* model,const char* input){
+#ifdef DNMS_WITH_WHISPER
+    std::unique_ptr<whisper_context,decltype(&whisper_free)> ctx(whisper_init_from_file_with_params(model,whisper_context_default_params()),whisper_free);
+    return ctx?transcribe_loaded(ctx.get(),input):1;
 #else
     (void)model;(void)input;
     std::cerr<<"Build with DNMS_WITH_WHISPER=ON\n";return 1;
+#endif
+}
+
+int stt_worker(const char* model){
+#ifdef DNMS_WITH_WHISPER
+    std::unique_ptr<whisper_context,decltype(&whisper_free)> ctx(whisper_init_from_file_with_params(model,whisper_context_default_params()),whisper_free);
+    if(!ctx)return 1;
+    std::cout<<"READY"<<std::endl;
+    std::string path;
+    while(std::getline(std::cin,path)){
+        if(path=="QUIT")break;
+        if(path.empty()||path.size()>4096){std::cout<<"ERROR"<<std::endl;continue;}
+        // One request at a time; DONE or ERROR terminates the response.
+        auto rc=transcribe_loaded(ctx.get(),path.c_str());
+        std::cout<<(rc==0?"DONE":"ERROR")<<std::endl;
+    }
+    return 0;
+#else
+    (void)model;return 1;
 #endif
 }
