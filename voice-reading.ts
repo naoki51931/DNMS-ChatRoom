@@ -43,11 +43,18 @@ export function loadReadingDictionary():Record<string,string>{
  try{return Object.fromEntries(Object.entries(JSON.parse(localStorage.getItem('dnms.voice.dictionary')||'{}')).filter(([k,v])=>k&&typeof v==='string')) as Record<string,string>;}catch{return {};}
 }
 export function editReadingDictionary(){
- const current=loadReadingDictionary();
- const word=prompt('登録・修正する漢字や固有名詞');if(!word?.trim())return;
- const key=word.trim();const kana=prompt('読みをかなで入力（空欄で削除）',current[key]||'');if(kana===null)return;
- if(kana.trim()&&/[\p{Script=Han}A-Za-z0-9]/u.test(kana)){alert('かなで入力してください');return;}
- const entries=new Map(Object.entries(current));if(kana.trim())entries.set(key,kana.trim());else entries.delete(key);
- localStorage.setItem('dnms.voice.dictionary',JSON.stringify(Object.fromEntries(entries)));
- alert('辞書を保存しました。登録済み発言には再生成で反映してください。');
+ const dialog=document.createElement('dialog');
+ const heading=document.createElement('h3');heading.textContent='共通漢字読み辞書';
+ const search=document.createElement('input');search.placeholder='漢字・読みを検索';
+ const editor=document.createElement('textarea');editor.rows=12;editor.cols=32;editor.style.maxWidth='90vw';
+ const status=document.createElement('p');status.textContent='1行に漢字と読みをタブで区切って入力。保存で一括更新。';
+ let entries=loadReadingDictionary();
+ const render=()=>{const q=search.value.trim();editor.value=Object.entries(entries).filter(([k,v])=>!q||k.includes(q)||v.includes(q)).sort(([a],[b])=>a.localeCompare(b,'ja')).map(([k,v])=>k+'\t'+v).join('\n');};
+ const parse=(raw:string)=>{const result=new Map<string,string>();for(const line of raw.split(/\r?\n/)){if(!line.trim())continue;const parts=line.split('\t');if(parts.length!==2)throw Error('漢字と読みをタブで区切ってください');const [k,v]=parts.map(x=>x.trim());if(!k||!v||/[\p{Script=Han}A-Za-z0-9]/u.test(v)||result.has(k))throw Error('無効または重複した登録: '+k);result.set(k,v);}return Object.fromEntries(result);};
+ const button=(label:string,fn:()=>void)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>{try{fn();}catch(e){status.textContent=String(e);}};return b;};
+ search.oninput=()=>{render();editor.readOnly=!!search.value.trim();};
+ const save=button('一括保存',()=>{if(search.value.trim())throw Error('検索を解除して編集してください');entries=parse(editor.value);localStorage.setItem('dnms.voice.dictionary',JSON.stringify(entries));status.textContent='保存済み '+Object.keys(entries).length+'件。既存発言は再生成で反映。';});
+ const download=button('JSONバックアップ',()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(loadReadingDictionary(),null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='dnms-reading-dictionary.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
+ const file=document.createElement('input');file.type='file';file.accept='.json,application/json';file.onchange=async()=>{try{const f=file.files?.[0];if(!f)return;if(f.size>1000000)throw Error('ファイルが大きすぎます');const data=JSON.parse(await f.text());if(!data||typeof data!=='object'||Array.isArray(data))throw Error('辞書形式不正');const imported=Object.entries(data);if(imported.some(([k,v])=>typeof v!=='string'||/[\t\r\n]/.test(k)||/[\t\r\n]/.test(String(v))))throw Error('辞書形式不正');const next=parse(imported.map(([k,v])=>k+'\t'+v).join('\n'));if(!confirm('辞書を置換しますか？ 保存するまで反映されません。'))return;entries=next;search.value='';editor.readOnly=false;render();status.textContent='読み込み済み。保存してください。';}catch(e){status.textContent=String(e);}finally{file.value='';}};
+ dialog.append(heading,search,document.createElement('br'),editor,status,save,download,file,button('閉じる',()=>dialog.close()));dialog.onclose=()=>dialog.remove();document.body.append(dialog);render();dialog.showModal();
 }
