@@ -2,6 +2,9 @@
 import os
 import json
 import hmac
+import subprocess
+import tempfile
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from tts import synthesize
 
@@ -33,18 +36,28 @@ def serve():
             self.send_header("Access-Control-Allow-Headers","Content-Type, Authorization")
             self.end_headers()
         def do_POST(self):
-            if self.path!="/speak" or self.headers.get("Origin") not in origins or not hmac.compare_digest(self.headers.get("Authorization",""),"Bearer "+token):
+            if self.path not in {"/speak","/listen"} or self.headers.get("Origin") not in origins or not hmac.compare_digest(self.headers.get("Authorization",""),"Bearer "+token):
                 self.reply(403); return
             try:
                 n=int(self.headers.get("Content-Length","0"))
                 if not 0<n<=16000: raise ValueError()
                 data=json.loads(self.rfile.read(n))
+                if self.path=="/listen":
+                    engine=os.environ.get("DNMS_VOICE_ENGINE")
+                    model=os.environ.get("DNMS_WHISPER_MODEL")
+                    if not engine or not model: raise RuntimeError("Missing engine/model")
+                    with tempfile.TemporaryDirectory() as folder:
+                        pcm=str(Path(folder)/"capture.pcm")
+                        subprocess.run([engine,"--record-pcm",pcm,"5"],check=True,timeout=12,capture_output=True)
+                        result=subprocess.run([engine,"--transcribe-pcm",model,pcm],check=True,timeout=60,capture_output=True)
+                    self.reply(200,json.dumps({"text":result.stdout.decode("utf-8").strip()},ensure_ascii=False).encode("utf-8"),"application/json; charset=utf-8")
+                    return
                 audio=synthesize(data["text"],speed=float(data.get("speed",1)),style=data.get("style","Neutral"))
                 self.reply(200,audio,"audio/wav")
             except (ValueError,KeyError,TypeError):
                 self.reply(400,b"Invalid request")
             except Exception:
-                self.reply(502,b"TTS unavailable")
+                self.reply(502,b"Voice engine unavailable")
     HTTPServer(("127.0.0.1",8765),Handler).serve_forever()
 if __name__=="__main__":
     serve()
