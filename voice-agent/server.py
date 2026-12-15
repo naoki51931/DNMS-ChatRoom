@@ -36,12 +36,20 @@ def serve():
             self.send_header("Access-Control-Allow-Headers","Content-Type, Authorization")
             self.end_headers()
         def do_POST(self):
-            if self.path not in {"/speak","/listen","/health"} or self.headers.get("Origin") not in origins or not hmac.compare_digest(self.headers.get("Authorization",""),"Bearer "+token):
+            if self.path not in {"/speak","/listen","/health","/external-check"} or self.headers.get("Origin") not in origins or not hmac.compare_digest(self.headers.get("Authorization",""),"Bearer "+token):
                 self.reply(403); return
             try:
                 n=int(self.headers.get("Content-Length","0"))
                 if not 0<n<=16000: raise ValueError()
                 data=json.loads(self.rfile.read(n))
+                if self.path=="/external-check":
+                    engine=os.environ.get("DNMS_VOICE_ENGINE")
+                    model=os.environ.get("DNMS_WHISPER_MODEL")
+                    endpoint=os.environ.get("DNMS_CAPTURE_ENDPOINT")
+                    if not engine or not model or not endpoint: raise ValueError("External capture endpoint required")
+                    subprocess.run([engine,"--probe-stt",model],check=True,timeout=30,capture_output=True)
+                    self.reply(200,b'{"configured":true}',"application/json")
+                    return
                 if self.path=="/health":
                     audio=synthesize("こんにちは。",port=int(os.environ.get("DNMS_TTS_PORT","5000")))
                     self.reply(200,json.dumps({"tts":True,"wav_bytes":len(audio)}).encode(),"application/json")
@@ -55,6 +63,7 @@ def serve():
                         detect=data.get("endpoint_detection") is True
                         command=[engine,"--record-utterance" if detect else "--record-pcm",pcm,"10" if detect else "5"]
                         endpoint=os.environ.get("DNMS_CAPTURE_ENDPOINT")
+                        if data.get("external") is True and not endpoint: raise ValueError("External capture endpoint required")
                         if endpoint: command.append(endpoint)
                         subprocess.run(command,check=True,timeout=17,capture_output=True)
                         if Path(pcm).stat().st_size==0:
