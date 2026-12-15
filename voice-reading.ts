@@ -60,5 +60,19 @@ export function editReadingDictionary(){
  const save=button('一括保存',()=>{if(search.value.trim())throw Error('検索を解除して編集してください');entries=parse(editor.value);localStorage.setItem('dnms.voice.dictionary',JSON.stringify(entries));status.textContent='保存済み '+Object.keys(entries).length+'件。新方式の自動生成済み発言は次回読み上げ時に更新。旧登録・手動修正は保護。';});
  const download=button('JSONバックアップ',()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(loadReadingDictionary(),null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='dnms-reading-dictionary.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
  const file=document.createElement('input');file.type='file';file.accept='.json,application/json';file.onchange=async()=>{try{const f=file.files?.[0];if(!f)return;if(f.size>1000000)throw Error('ファイルが大きすぎます');const data=JSON.parse(await f.text());if(!data||typeof data!=='object'||Array.isArray(data))throw Error('辞書形式不正');const imported=Object.entries(data);if(imported.some(([k,v])=>typeof v!=='string'||/[\t\r\n]/.test(k)||/[\t\r\n]/.test(String(v))))throw Error('辞書形式不正');const next=parse(imported.map(([k,v])=>k+'\t'+v).join('\n'));if(!confirm('辞書を置換しますか？ 保存するまで反映されません。'))return;entries=next;search.value='';editor.readOnly=false;render();status.textContent='読み込み済み。保存してください。';}catch(e){status.textContent=String(e);}finally{file.value='';}};
- dialog.append(heading,search,document.createElement('br'),editor,status,save,download,file,button('閉じる',()=>dialog.close()));dialog.onclose=()=>dialog.remove();document.body.append(dialog);render();dialog.showModal();
+ const backup=button('ふりがなDB出力',()=>{void backupReadings().catch(e=>{status.textContent=String(e);});});
+ const restore=document.createElement('input');restore.type='file';restore.accept='.json';restore.onchange=async()=>{try{const f=restore.files?.[0];if(f&&confirm('未登録の読みだけ復元しますか？'))status.textContent='復元 '+await restoreReadings(f)+'件';}catch(e){status.textContent=String(e);}finally{restore.value='';}};
+ dialog.append(backup,restore,heading,search,document.createElement('br'),editor,status,save,download,file,button('閉じる',()=>dialog.close()));dialog.onclose=()=>dialog.remove();document.body.append(dialog);render();dialog.showModal();
+}
+
+export async function backupReadings(){
+ const d=await db();const records=await new Promise<Reading[]>((resolve,reject)=>{const r=d.transaction('contextReadings').objectStore('contextReadings').getAll();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
+ const url=URL.createObjectURL(new Blob([JSON.stringify({version:1,records},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='dnms-voice-readings.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+export async function restoreReadings(file:File){
+ if(file.size>32*1024*1024)throw Error('バックアップが大きすぎます');
+ const data=JSON.parse(await file.text());if(data.version!==1||!Array.isArray(data.records))throw Error('バックアップ形式不正');
+ const records:Reading[]=data.records;const keys=new Set<string>();
+ for(const r of records){if(!r||typeof r.text!=='string'||typeof r.context!=='string'||r.context.length>1500||typeof r.reading!=='string'||!r.reading.trim()||r.key!==JSON.stringify([r.text,r.context])||keys.has(r.key)||/[\p{Script=Han}A-Za-z0-9]/u.test(r.reading))throw Error('読みデータ不正');keys.add(r.key);}
+ const d=await db();let added=0;await new Promise<void>((resolve,reject)=>{const t=d.transaction('contextReadings','readwrite'),s=t.objectStore('contextReadings');for(const r of records){const q=s.get(r.key);q.onsuccess=()=>{if(!q.result){s.add(r);added++;}};}t.oncomplete=()=>resolve();t.onabort=t.onerror=()=>reject(t.error);});return added;
 }
