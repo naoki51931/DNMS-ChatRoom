@@ -12,6 +12,8 @@ import time
 from tts import synthesize
 from stt_worker import Worker
 import atexit
+from stt_worker import Worker
+import atexit
 
 def serve():
     token=os.environ.get("DNMS_VOICE_TOKEN","")
@@ -21,6 +23,8 @@ def serve():
     worker=Worker()
     atexit.register(worker.close)
     operation=Lock()
+    stt=Worker()
+    atexit.register(stt.close)
     state_lock=Lock()
     cancelled={}
     def run_capture(command,timeout,event):
