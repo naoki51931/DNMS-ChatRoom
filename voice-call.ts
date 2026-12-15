@@ -8,7 +8,7 @@ export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,
  const start=document.createElement('button'),end=document.createElement('button'),send=document.createElement('button'),status=document.createElement('span');
  for(const b of [start,end,send])b.type='button';
  start.textContent='通話開始';end.textContent='通話終了';send.textContent='発話送信';
- const consent=document.createElement('input');consent.type='checkbox';const consentLabel=document.createElement('label');consentLabel.append(consent,document.createTextNode(' 通話内容を会話履歴・記憶に保存（既存の同期設定も適用）'));
+ const consent=document.createElement('input');consent.type='checkbox';consent.checked=true;const consentLabel=document.createElement('label');consentLabel.append(consent,document.createTextNode(' 通話内容を会話履歴・記憶に保存（既存の同期設定も適用）'));
  let session:AbortController|undefined,busy=false;
  function refresh(){consent.disabled=!!session||busy;listen.disabled=!session||busy;start.disabled=!!session||busy;end.disabled=!session;send.disabled=!session||busy;input.disabled=!session;}
  start.onclick=()=>{if(token.value.length<32){status.textContent='トークンを入力してください';return;}session=new AbortController();status.textContent='通話開始（録音ボタンで発話）';refresh();};
