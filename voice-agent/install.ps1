@@ -8,7 +8,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Python 3.10+ required' }
 $root = Join-Path $env:LOCALAPPDATA 'DNMSVoice'
 New-Item -ItemType Directory -Force -Path $root | Out-Null
 Copy-Item -LiteralPath $engine -Destination (Join-Path $root 'dnms_voice.exe') -Force
-foreach ($name in @('server.py','tts.py','model_cache.py','setup_models.py')) {
+foreach ($name in @('server.py','tts.py','model_cache.py','setup_models.py','stt_worker.py')) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $root -Force
 }
 if ($ModelManifest) {
