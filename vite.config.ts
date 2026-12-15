@@ -15,7 +15,7 @@ export default defineConfig({plugins:[{name:'dnms-android-screen',configureServe
  res.setHeader('Content-Type','application/json');res.setHeader('Cache-Control','no-store');res.end(result);
  }catch(e){res.statusCode=503;res.end(String(e));}
  });
- let xContext:{id:string;url:string;author:string;body:string;frames:string[];at:number}|undefined;
+ let xContext:{id:string;url:string;author:string;body:string;frames:string[];at:number;candidates?:{id:string;url:string;author:string;body:string}[]}|undefined;
  server.middlewares.use('/__dnms/x/context',async(req,res)=>{
  const host=req.headers.host??'',origin=req.headers.origin??'';
  if(!/^127\.0\.0\.1:\d+$/.test(host)){res.statusCode=403;res.end();return;}
@@ -31,7 +31,7 @@ export default defineConfig({plugins:[{name:'dnms-android-screen',configureServe
  try{let raw='';for await(const chunk of req){raw+=chunk;if(raw.length>12*1024*1024)throw Error('画像サイズ超過');}
  const d=JSON.parse(raw),u=new URL(d.url);
  if(u.origin!=='https://x.com'||!/^\d+$/.test(d.id)||u.pathname.match(/\/status\/(\d+)/)?.[1]!==d.id||typeof d.author!=='string'||typeof d.body!=='string'||!d.body.trim()||!Array.isArray(d.frames)||d.frames.length!==3||!d.frames.every((f:unknown)=>typeof f==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(f)))throw Error('投稿情報が不正です');
- xContext={id:d.id,url:u.href,author:d.author.slice(0,500),body:d.body.slice(0,10000),frames:d.frames,at:Date.now()};
+ const candidates=(Array.isArray(d.candidates)?d.candidates:[]).slice(0,20).map((c:any)=>{const url=new URL(c.url);if(url.origin!=='https://x.com'||typeof c.id!=='string'||!/^\d+$/.test(c.id)||url.pathname.match(/\/status\/(\d+)/)?.[1]!==c.id||typeof c.author!=='string'||typeof c.body!=='string'||!c.body.trim())throw Error('返信候補が不正です');return {id:c.id,url:url.href,author:c.author.slice(0,500),body:c.body.slice(0,10000)};});xContext={candidates,id:d.id,url:u.href,author:d.author.slice(0,500),body:d.body.slice(0,10000),frames:d.frames,at:Date.now()};
  res.end('OK');}catch(e){res.statusCode=400;res.end(String(e));}
  });
  let xBusy=false;
