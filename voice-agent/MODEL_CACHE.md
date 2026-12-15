@@ -1,0 +1,2 @@
+# Shared voice model cache
+NPCs with identical model SHA-256 share one disk file. Distinct voice weights require distinct files. Keep persona and speech settings per NPC. Use acquire(root,url,sha256,size,license_accepted=True) only after user accepts the actual model license and a trusted manifest is verified. No official model manifest is bundled yet; first-run integration and resident inference-session sharing remain unimplemented. Do not commit model weights or cache files. Test with python -m unittest discover -s voice-agent -p 'test_*.py'.
