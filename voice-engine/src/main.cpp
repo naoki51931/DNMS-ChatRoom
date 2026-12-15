@@ -1,3 +1,4 @@
+#include "interrupt.hpp"
 #include "sse.hpp"
 #include "work_queue.hpp"
 #include <thread>
@@ -45,6 +46,11 @@ int main(int argc, char** argv) {
         std::thread worker([&]{while(auto value=queue.pop())total+=*value;});
         bool pushed=queue.push(2)&&queue.push(3);queue.close();worker.join();
         if(!pushed||total!=5||queue.push(4))return 1;
+        InterruptGate gate;auto first=gate.begin();
+        if(!gate.valid(first))return 1;
+        std::thread interrupter([&]{gate.interrupt();});interrupter.join();
+        if(gate.valid(first))return 1;
+        auto second=gate.begin();if(!gate.valid(second)||gate.valid(first))return 1;
         SpeechEndpoint vad;
         if(vad.update(0.8f)!=SpeechEvent::none || vad.update(0.8f)!=SpeechEvent::none || vad.update(0.8f)!=SpeechEvent::start)return 1;
         for(int i=0;i<11;++i)if(vad.update(0.1f)!=SpeechEvent::none)return 1;
