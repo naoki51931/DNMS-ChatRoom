@@ -1,5 +1,5 @@
 import {loadRouter,voucherSettings} from './openrouter-settings';
-type Reading={key:string;text:string;reading:string;context:string};
+type Reading={key:string;text:string;reading:string;context:string;manual?:boolean;dictionarySignature?:string};
 const pending=new Map<string,Promise<string>>();
 let database:Promise<IDBDatabase>|undefined;
 function db(){return database??=new Promise((resolve,reject)=>{const r=indexedDB.open('dnms-voice-readings',2);r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('readings'))r.result.createObjectStore('readings',{keyPath:'text'});r.result.createObjectStore('contextReadings',{keyPath:'key'});};r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}
@@ -8,7 +8,7 @@ async function put(value:Reading){const d=await db();await new Promise<void>((re
 export async function readingFor(text:string,context=''):Promise<string>{
  context=context.slice(-1500);const key=JSON.stringify([text,context]);
  const existing=pending.get(key);if(existing)return existing;
- const task=(async()=>{const saved=await get(key);if(saved)return saved.reading;const dictionary=loadReadingDictionary();
+ const task=(async()=>{const saved=await get(key);const dictionary=loadReadingDictionary();const dictionarySignature=JSON.stringify(Object.entries(dictionary).filter(([word])=>text.includes(word)).sort(([a],[b])=>a.localeCompare(b)));if(saved&&(saved.manual||saved.dictionarySignature===undefined||saved.dictionarySignature===dictionarySignature))return saved.reading;
  let reading=text;for(const [word,kana] of Object.entries(dictionary).sort((a,b)=>b[0].length-a[0].length))reading=reading.split(word).join(kana);
  if(/[\p{Script=Han}A-Za-z0-9]/u.test(reading)){
  const s=loadRouter();if(!s.enabled||!s.key)throw Error('ふりがな生成にはAI設定が必要です');
@@ -18,7 +18,7 @@ export async function readingFor(text:string,context=''):Promise<string>{
  const data=await response.json();reading=String(data.choices?.[0]?.message?.content??'').trim();
  if(!reading||reading.length>Math.max(100,text.length*12)||/[\p{Script=Han}A-Za-z0-9]/u.test(reading)||data.choices?.[0]?.finish_reason==='length')throw Error('ふりがな形式不正');
  }
- await put({key,text,reading,context});return reading;})();
+ await put({key,text,reading,context,dictionarySignature});return reading;})();
  pending.set(key,task);try{return await task;}finally{pending.delete(key);}
 }
 export async function migrateReadings(texts:string[],progress:(done:number,total:number)=>void){
@@ -30,13 +30,14 @@ export async function editReading(text:string,context:string,reading:string){
  context=context.slice(-1500);const key=JSON.stringify([text,context]);reading=reading.trim();
  if(!reading||reading.length>Math.max(100,text.length*12)||/[\p{Script=Han}A-Za-z0-9]/u.test(reading))throw Error('かなで入力してください');
  await pending.get(key)?.catch(()=>{});
- await put({key,text,reading,context});
+ await put({key,text,reading,context,manual:true});
 }
 export async function regenerateReading(text:string,context:string){
  context=context.slice(-1500);const key=JSON.stringify([text,context]);
  await pending.get(key)?.catch(()=>{});
+ const previous=await get(key);
  const d=await db();await new Promise<void>((resolve,reject)=>{const t=d.transaction('contextReadings','readwrite');t.objectStore('contextReadings').delete(key);t.oncomplete=()=>resolve();t.onabort=t.onerror=()=>reject(t.error);});
- return readingFor(text,context);
+ try{return await readingFor(text,context);}catch(e){if(previous)await put(previous);throw e;}
 }
 
 export function loadReadingDictionary():Record<string,string>{
@@ -53,7 +54,7 @@ export function editReadingDictionary(){
  const parse=(raw:string)=>{const result=new Map<string,string>();for(const line of raw.split(/\r?\n/)){if(!line.trim())continue;const parts=line.split('\t');if(parts.length!==2)throw Error('漢字と読みをタブで区切ってください');const [k,v]=parts.map(x=>x.trim());if(!k||!v||/[\p{Script=Han}A-Za-z0-9]/u.test(v)||result.has(k))throw Error('無効または重複した登録: '+k);result.set(k,v);}return Object.fromEntries(result);};
  const button=(label:string,fn:()=>void)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>{try{fn();}catch(e){status.textContent=String(e);}};return b;};
  search.oninput=()=>{render();editor.readOnly=!!search.value.trim();};
- const save=button('一括保存',()=>{if(search.value.trim())throw Error('検索を解除して編集してください');entries=parse(editor.value);localStorage.setItem('dnms.voice.dictionary',JSON.stringify(entries));status.textContent='保存済み '+Object.keys(entries).length+'件。既存発言は再生成で反映。';});
+ const save=button('一括保存',()=>{if(search.value.trim())throw Error('検索を解除して編集してください');entries=parse(editor.value);localStorage.setItem('dnms.voice.dictionary',JSON.stringify(entries));status.textContent='保存済み '+Object.keys(entries).length+'件。新方式の自動生成済み発言は次回読み上げ時に更新。旧登録・手動修正は保護。';});
  const download=button('JSONバックアップ',()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(loadReadingDictionary(),null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='dnms-reading-dictionary.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
  const file=document.createElement('input');file.type='file';file.accept='.json,application/json';file.onchange=async()=>{try{const f=file.files?.[0];if(!f)return;if(f.size>1000000)throw Error('ファイルが大きすぎます');const data=JSON.parse(await f.text());if(!data||typeof data!=='object'||Array.isArray(data))throw Error('辞書形式不正');const imported=Object.entries(data);if(imported.some(([k,v])=>typeof v!=='string'||/[\t\r\n]/.test(k)||/[\t\r\n]/.test(String(v))))throw Error('辞書形式不正');const next=parse(imported.map(([k,v])=>k+'\t'+v).join('\n'));if(!confirm('辞書を置換しますか？ 保存するまで反映されません。'))return;entries=next;search.value='';editor.readOnly=false;render();status.textContent='読み込み済み。保存してください。';}catch(e){status.textContent=String(e);}finally{file.value='';}};
  dialog.append(heading,search,document.createElement('br'),editor,status,save,download,file,button('閉じる',()=>dialog.close()));dialog.onclose=()=>dialog.remove();document.body.append(dialog);render();dialog.showModal();
