@@ -41,7 +41,7 @@ int probe_capture(){std::cerr<<"WASAPI requires Windows\n";return 1;}
 #include <fstream>
 #include <algorithm>
 #include <cstdint>
-int record_pcm(const char* path,int seconds){
+int record_pcm(const char* path,int seconds,const wchar_t* endpoint){
     if(seconds<1||seconds>120)return 1;
     if(FAILED(CoInitializeEx(nullptr,COINIT_MULTITHREADED)))return 1;
     struct ComGuard{~ComGuard(){CoUninitialize();}} guard;
@@ -50,7 +50,7 @@ int record_pcm(const char* path,int seconds){
     ComPtr<IAudioClient> client;
     ComPtr<IAudioCaptureClient> capture;
     if(FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator),nullptr,CLSCTX_ALL,IID_PPV_ARGS(enumerator.GetAddressOf())))||
-       FAILED(enumerator->GetDefaultAudioEndpoint(eCapture,eConsole,device.GetAddressOf()))||
+       FAILED(endpoint&&*endpoint?enumerator->GetDevice(endpoint,device.GetAddressOf()):enumerator->GetDefaultAudioEndpoint(eCapture,eConsole,device.GetAddressOf()))||
        FAILED(device->Activate(__uuidof(IAudioClient),CLSCTX_ALL,nullptr,reinterpret_cast<void**>(client.GetAddressOf()))))return 1;
     WAVEFORMATEX format{};
     format.wFormatTag=WAVE_FORMAT_PCM;format.nChannels=1;format.nSamplesPerSec=16000;
@@ -79,5 +79,32 @@ int record_pcm(const char* path,int seconds){
     return out.write(reinterpret_cast<const char*>(pcm.data()),static_cast<std::streamsize>(pcm.size()))?0:1;
 }
 #else
-int record_pcm(const char*,int){return 1;}
+int record_pcm(const char*,int,const wchar_t*){return 1;}
+#endif
+
+#ifdef _WIN32
+#include <functiondiscoverykeys_devpkey.h>
+#include <propvarutil.h>
+int list_audio_devices(){
+    if(FAILED(CoInitializeEx(nullptr,COINIT_MULTITHREADED)))return 1;
+    struct Guard{~Guard(){CoUninitialize();}} guard;
+    ComPtr<IMMDeviceEnumerator> enumerator;
+    if(FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator),nullptr,CLSCTX_ALL,IID_PPV_ARGS(enumerator.GetAddressOf()))))return 1;
+    for(auto flow:{eCapture,eRender}){
+        ComPtr<IMMDeviceCollection> devices;
+        if(FAILED(enumerator->EnumAudioEndpoints(flow,DEVICE_STATE_ACTIVE,devices.GetAddressOf())))return 1;
+        UINT count=0;if(FAILED(devices->GetCount(&count)))return 1;
+        for(UINT i=0;i<count;++i){
+            ComPtr<IMMDevice> device;LPWSTR id=nullptr;
+            if(FAILED(devices->Item(i,device.GetAddressOf()))||FAILED(device->GetId(&id)))continue;
+            ComPtr<IPropertyStore> props;PROPVARIANT value;PropVariantInit(&value);
+            if(SUCCEEDED(device->OpenPropertyStore(STGM_READ,props.GetAddressOf())))props->GetValue(PKEY_Device_FriendlyName,&value);
+            std::wcout<<(flow==eCapture?L"capture":L"render")<<L"\t"<<id<<L"\t"<<(value.vt==VT_LPWSTR?value.pwszVal:L"")<<L"\n";
+            PropVariantClear(&value);CoTaskMemFree(id);
+        }
+    }
+    return 0;
+}
+#else
+int list_audio_devices(){return 1;}
 #endif
