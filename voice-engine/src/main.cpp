@@ -23,18 +23,18 @@ public:
 int probe_capture();
 int probe_stt(const char* model);
 int transcribe_pcm(const char*,const char*);
-int record_pcm(const char*,int,const wchar_t*);
+int record_pcm(const char*,int,const wchar_t*,bool);
 int list_audio_devices();
 int probe_onnx(const char*);
 int main(int argc, char** argv) {
     if(argc==3&&std::string_view(argv[1])=="--probe-onnx")return probe_onnx(argv[2]);
     if(argc==2 && std::string_view(argv[1])=="--list-audio")return list_audio_devices();
-    if((argc==4||argc==5) && std::string_view(argv[1])=="--record-pcm") {
+    if((argc==4||argc==5) && (std::string_view(argv[1])=="--record-pcm"||std::string_view(argv[1])=="--record-utterance")) {
         int seconds=0;std::string_view value(argv[3]);auto r=std::from_chars(value.data(),value.data()+value.size(),seconds);
         if(r.ec!=std::errc{}||r.ptr!=value.data()+value.size())return 1;
         std::wstring endpoint;
         if(argc==5){for(unsigned char ch:std::string_view(argv[4])){if(ch>=128)return 1;endpoint+=static_cast<wchar_t>(ch);}}
-        return record_pcm(argv[2],seconds,argc==5?endpoint.c_str():nullptr);
+        return record_pcm(argv[2],seconds,argc==5?endpoint.c_str():nullptr,std::string_view(argv[1])=="--record-utterance");
     }
     if(argc==4 && std::string_view(argv[1])=="--transcribe-pcm") return transcribe_pcm(argv[2],argv[3]);
     if(argc==2 && std::string_view(argv[1])=="--probe-capture") return probe_capture();
