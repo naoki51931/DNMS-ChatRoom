@@ -1,4 +1,4 @@
-import {stopVoice} from './voice-client.ts';
+import {stopVoice,chooseVoiceOutput} from './voice-client.ts';
 export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,signal:AbortSignal)=>Promise<void>){
  const panel=document.createElement('details'),title=document.createElement('summary');
  title.textContent='音声通話（試験版）';
@@ -14,5 +14,6 @@ export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,
  end.onclick=()=>{session?.abort();session=undefined;stopVoice();status.textContent='通話終了';refresh();};
  send.onclick=async()=>{const s=session,text=input.value.trim();if(!s||busy||!text)return;busy=true;refresh();status.textContent='応答待ち';try{await reply(text,token.value,s.signal);if(session===s){input.value='';status.textContent='応答完了';}}catch(e){if(session===s)status.textContent=String(e);}finally{busy=false;refresh();}};
  listen.onclick=async()=>{const s=session;if(!s||busy)return;busy=true;refresh();stopVoice();status.textContent='5秒録音・認識中';try{const res=await fetch('http://127.0.0.1:8765/listen',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token.value},body:'{}',signal:s.signal});if(!res.ok)throw Error('音声認識 HTTP '+res.status);const data=await res.json();if(session===s){if(typeof data.text!=='string')throw Error('認識結果が不正です');input.value=data.text;status.textContent='認識完了・確認して送信';}}catch(e){if(session===s)status.textContent=String(e);}finally{busy=false;refresh();}};
- panel.append(title,token,start,end,listen,input,send,status);host.before(panel);refresh();
+ const output=document.createElement('button');output.type='button';output.textContent='音声出力先設定';output.onclick=()=>{if(session||busy){status.textContent='通話終了後に変更してください';return;}void chooseVoiceOutput().then(()=>{status.textContent='出力先設定を確認しました';}).catch(e=>{status.textContent=String(e);});};
+ panel.append(title,token,output,start,end,listen,input,send,status);host.before(panel);refresh();
 }
