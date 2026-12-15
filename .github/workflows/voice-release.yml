@@ -35,5 +35,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "voice-preview-$env:GITHUB_RUN_ID"
-          gh release create $tag dnms-voice-bootstrap.zip --target $env:GITHUB_SHA --prerelease --title "DNMS Voice development preview" --notes "Bootstrap build: Whisper and ONNX disabled. External Style-Bert-VITS2 server and models required. LINE/X actual calls, Android APK, performance and endurance remain unverified. See README and AGENTS for Phase 4."
+          gh release create $tag dnms-voice-bootstrap.zip --target $env:GITHUB_SHA --prerelease --title "DNMS Voice reading development preview" --notes "Reading dictionary, contextual readings, migration and JSON backup included in source at this tag. Bootstrap build: Whisper and ONNX disabled. External Style-Bert-VITS2 server and models required. LINE/X actual calls, Android APK, performance and endurance remain unverified. See README and AGENTS for Phase 4."
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
