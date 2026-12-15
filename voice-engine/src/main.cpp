@@ -1,3 +1,4 @@
+#include "noise.hpp"
 #include "vad.hpp"
 #include <charconv>
 #include <iostream>
@@ -27,6 +28,12 @@ int main(int argc, char** argv) {
     if(argc==2 && std::string_view(argv[1])=="--probe-capture") return probe_capture();
     if(argc==3 && std::string_view(argv[1])=="--probe-stt") return probe_stt(argv[2]);
     if (argc == 2 && std::string_view(argv[1]) == "--self-test") {
+        NoiseReducer noise; std::array<float,480> silence{};
+#ifdef DNMS_WITH_RNNOISE
+        if(!noise.process(silence))return 1;
+#else
+        if(noise.process(silence))return 1;
+#endif
         SpeechEndpoint vad;
         if(vad.update(0.8f)!=SpeechEvent::none || vad.update(0.8f)!=SpeechEvent::none || vad.update(0.8f)!=SpeechEvent::start)return 1;
         for(int i=0;i<11;++i)if(vad.update(0.1f)!=SpeechEvent::none)return 1;
