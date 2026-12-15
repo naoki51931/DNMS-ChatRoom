@@ -130,7 +130,11 @@ def serve():
                         result=worker.transcribe(engine,model,pcm,event)
                     self.reply(200,json.dumps({"text":result.decode("utf-8").strip()},ensure_ascii=False).encode("utf-8"),"application/json; charset=utf-8")
                     return
-                audio=synthesize(data["text"],speed=float(data.get("speed",1)),style=data.get("style","Neutral"),port=int(os.environ.get("DNMS_TTS_PORT","5000")))
+                original=data["text"]
+                reading=data.get("reading",original)
+                if not isinstance(original,str) or not original.strip() or len(original)>2000: raise ValueError("Invalid original text")
+                if not isinstance(reading,str) or not reading.strip() or len(reading)>2000: raise ValueError("Invalid reading")
+                audio=synthesize(reading,speed=float(data.get("speed",1)),style=data.get("style","Neutral"),port=int(os.environ.get("DNMS_TTS_PORT","5000")))
                 self.reply(200,audio,"audio/wav")
             except InterruptedError:
                 self.reply(409,b"Capture cancelled")
