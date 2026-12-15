@@ -75,7 +75,7 @@ export async function speakVoice(text:string, token:string, speed=1, style='Neut
 }
 
 export async function prepareVoice(text:string,token:string,speed:number,style:string,signal:AbortSignal,reading?:string){
- const response=await fetch('http://127.0.0.1:8765/speak',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({text,reading,speed,style}),signal:AbortSignal.any([signal,AbortSignal.timeout(35000)])});
+ const response=await fetch('/__dnms/voice/speak',{method:'POST',headers:{'Content-Type':'application/json','x-dnms-voice':'1'},body:JSON.stringify({text,reading,speed,style}),signal:AbortSignal.any([signal,AbortSignal.timeout(195000)])});
  if(!response.ok)throw Error('音声合成 HTTP '+response.status);
  const blob=await response.blob();signal.throwIfAborted();return blob;
 }
