@@ -14,3 +14,37 @@ int probe_stt(const char* model){
     std::cerr<<"Build with DNMS_WITH_WHISPER=ON\n";return 1;
 #endif
 }
+
+#include <fstream>
+#include <vector>
+#include <cstdint>
+#include <memory>
+int transcribe_pcm(const char* model,const char* input){
+#ifdef DNMS_WITH_WHISPER
+    std::ifstream in(input,std::ios::binary|std::ios::ate);
+    if(!in)return 1;
+    const auto size=static_cast<std::streamoff>(in.tellg());
+    if(size<=0 || size%2 || size>16000*2*120)return 1;
+    in.seekg(0);
+    std::vector<unsigned char> bytes(static_cast<size_t>(size));
+    if(!in.read(reinterpret_cast<char*>(bytes.data()),size))return 1;
+    std::vector<float> samples(bytes.size()/2);
+    for(size_t i=0;i<samples.size();++i){
+        int v=bytes[2*i]+256*bytes[2*i+1];
+        samples[i]=(v>=32768?v-65536:v)/32768.0f;
+    }
+    std::unique_ptr<whisper_context,decltype(&whisper_free)> ctx(
+        whisper_init_from_file_with_params(model,whisper_context_default_params()),whisper_free);
+    if(!ctx)return 1;
+    auto params=whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
+    params.language="ja"; params.print_progress=false; params.print_realtime=false;
+    params.print_timestamps=false; params.translate=false;
+    if(whisper_full(ctx.get(),params,samples.data(),static_cast<int>(samples.size()))!=0)return 1;
+    for(int i=0;i<whisper_full_n_segments(ctx.get());++i)
+        std::cout<<whisper_full_get_segment_text(ctx.get(),i);
+    std::cout<<"\n";return 0;
+#else
+    (void)model;(void)input;
+    std::cerr<<"Build with DNMS_WITH_WHISPER=ON\n";return 1;
+#endif
+}
