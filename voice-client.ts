@@ -15,14 +15,14 @@ export function stopVoice() {
   pending?.abort(); pending=undefined;
   if(current){current.pause(); current=undefined;}
 }
-export async function speakVoice(text:string, token:string, speed=1, style='Neutral') {
+export async function speakVoice(text:string, token:string, speed=1, style='Neutral', reading?:string) {
   stopVoice();
   const controller=new AbortController(); pending=controller;
   let playbackTimer:ReturnType<typeof setTimeout>|undefined;
   const timer=setTimeout(()=>controller.abort(),35000);
   let url:string|undefined;
   try {
-    const response=await fetch('http://127.0.0.1:8765/speak',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({text,speed,style}),signal:controller.signal});
+    const response=await fetch('http://127.0.0.1:8765/speak',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({text,reading,speed,style}),signal:controller.signal});
     if(!response.ok)throw Error('音声合成 HTTP '+response.status);
     const blob=await response.blob();
     if(controller.signal.aborted)return;
@@ -47,8 +47,8 @@ export async function speakVoice(text:string, token:string, speed=1, style='Neut
   finally{clearTimeout(timer);clearTimeout(playbackTimer);if(pending===controller)pending=undefined;}
 }
 
-export async function prepareVoice(text:string,token:string,speed:number,style:string,signal:AbortSignal){
- const response=await fetch('http://127.0.0.1:8765/speak',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({text,speed,style}),signal:AbortSignal.any([signal,AbortSignal.timeout(35000)])});
+export async function prepareVoice(text:string,token:string,speed:number,style:string,signal:AbortSignal,reading?:string){
+ const response=await fetch('http://127.0.0.1:8765/speak',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({text,reading,speed,style}),signal:AbortSignal.any([signal,AbortSignal.timeout(35000)])});
  if(!response.ok)throw Error('音声合成 HTTP '+response.status);
  const blob=await response.blob();signal.throwIfAborted();return blob;
 }
