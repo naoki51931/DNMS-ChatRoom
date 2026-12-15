@@ -3,6 +3,28 @@ import {defineConfig} from 'vite';
 import {execFile,spawn} from 'node:child_process';
 import {join} from 'node:path';
 export default defineConfig({plugins:[{name:'dnms-android-screen',configureServer(server){
+
+ server.middlewares.use('/__dnms/voice/speak',async(req,res)=>{
+ const host=req.headers.host??'';
+ if(req.method!=='POST'||req.headers['x-dnms-voice']!=='1'||! /^(127\.0\.0\.1|localhost):5173$/.test(host)||req.headers.origin!=='http://'+host){res.statusCode=403;res.end();return;}
+ try{
+ let raw='';for await(const chunk of req){raw+=chunk;if(raw.length>16000)throw Error('Request too large');}
+ const d=JSON.parse(raw),text=d.reading||d.text,speed=Number(d.speed??1);
+ if(typeof text!=='string'||!text.trim()||text.length>2000||!Number.isFinite(speed)||speed<0.5||speed>2)throw Error('Invalid voice parameters');
+ const base='http://127.0.0.1:5000';
+ const info=await fetch(base+'/models/info',{signal:AbortSignal.timeout(10000),redirect:'error'});
+ if(!info.ok)throw Error('Model list HTTP '+info.status);
+ const models=await info.json() as Record<string,{model_path?:string}>;
+ const id=Object.keys(models).find(k=>models[k].model_path?.replace(/\\/g,'/').split('/').includes('nao'));
+ if(id===undefined)throw Error('nao model not found');
+ const query=new URLSearchParams({text,model_id:id,speaker_id:'0',style:'Neutral',language:'JP',length:String(1/speed)});
+ const audio=await fetch(base+'/voice?'+query,{signal:AbortSignal.timeout(180000),redirect:'error'});
+ if(!audio.ok)throw Error('Style-Bert-VITS2 HTTP '+audio.status);
+ const bytes=Buffer.from(await audio.arrayBuffer());
+ if(bytes.length<44||bytes.length>32*1024*1024||bytes.toString('ascii',0,4)!=='RIFF')throw Error('Invalid WAV');
+ res.setHeader('Content-Type','audio/wav');res.setHeader('Cache-Control','no-store');res.end(bytes);
+ }catch(e){res.statusCode=502;res.end(String(e));}
+ });
  if(process.env.DNMS_PC_AGENT!=='1')return;
 
  server.middlewares.use('/__dnms/browser/read',async(req,res)=>{
