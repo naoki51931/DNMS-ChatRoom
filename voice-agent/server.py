@@ -10,12 +10,16 @@ from threading import Lock, Event
 import re
 import time
 from tts import synthesize
+from stt_worker import Worker
+import atexit
 
 def serve():
     token=os.environ.get("DNMS_VOICE_TOKEN","")
     if len(token)<32:
         raise SystemExit("Set DNMS_VOICE_TOKEN (32+ characters)")
     origins={"http://127.0.0.1:5173","http://localhost:5173"}
+    worker=Worker()
+    atexit.register(worker.close)
     operation=Lock()
     state_lock=Lock()
     cancelled={}
@@ -117,7 +121,7 @@ def serve():
                         if Path(pcm).stat().st_size==0:
                             self.reply(200,b'{"text":""}',"application/json")
                             return
-                        result=run_capture([engine,"--transcribe-pcm",model,pcm],60,event)
+                        result=worker.transcribe(engine,model,pcm,event)
                     self.reply(200,json.dumps({"text":result.decode("utf-8").strip()},ensure_ascii=False).encode("utf-8"),"application/json; charset=utf-8")
                     return
                 audio=synthesize(data["text"],speed=float(data.get("speed",1)),style=data.get("style","Neutral"),port=int(os.environ.get("DNMS_TTS_PORT","5000")))
