@@ -36,3 +36,5 @@ Windows優先。既存README/AGENTSの目標を維持する。完了は実装と
 目標: 応答1–2秒、停止100ms以内、ソース5MB以下、EXE10MB以下、モデル込み800MB以下、RAM1.5GB以下。未計測。LINE/X実機確認と相手へのAI明示・同意を必須とする。
 
 進捗: V01/V02 初回Voice engine CI成功（a7da364）。V03 ローカルHTTPアダプターと模擬テスト追加済み。実サーバー接続と新CIは未確認。
+
+V03: 模擬TTS CI成功、実サーバー未検証。V04–V06: 手動再生・NPC設定・キーワード話速連動を追加、ChatRoom CI成功、実音声未検証。V07: WASAPIデバイス検出のみ。V08: オプションWhisperモデル読み込みと16kHz mono signed PCM16LEファイルの日本語認識コマンドを追加。Whisper有効ビルド・実認識・連続録音は未検証。V09/V10未着手。
