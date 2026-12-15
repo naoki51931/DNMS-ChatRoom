@@ -1,3 +1,4 @@
+#include "vad.hpp"
 #include <charconv>
 #include <iostream>
 #include <string_view>
@@ -26,6 +27,10 @@ int main(int argc, char** argv) {
     if(argc==2 && std::string_view(argv[1])=="--probe-capture") return probe_capture();
     if(argc==3 && std::string_view(argv[1])=="--probe-stt") return probe_stt(argv[2]);
     if (argc == 2 && std::string_view(argv[1]) == "--self-test") {
+        SpeechEndpoint vad;
+        if(vad.update(0.8f)!=SpeechEvent::none || vad.update(0.8f)!=SpeechEvent::none || vad.update(0.8f)!=SpeechEvent::start)return 1;
+        for(int i=0;i<11;++i)if(vad.update(0.1f)!=SpeechEvent::none)return 1;
+        if(vad.update(0.1f)!=SpeechEvent::end)return 1;
         RingBuffer<2> b; float v = 0;
         if (b.pop(v) || !b.push(1) || !b.push(2) || b.push(3) || !b.pop(v) || v != 1 || !b.push(3) || !b.pop(v) || v != 2 || !b.pop(v) || v != 3 || b.pop(v)) return 1;
         return 0;
