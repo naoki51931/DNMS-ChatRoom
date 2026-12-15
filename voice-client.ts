@@ -46,3 +46,23 @@ export async function speakVoice(text:string, token:string, speed=1, style='Neut
   }catch(e){if(url){URL.revokeObjectURL(url);if(current?.src===url){current.pause();current=undefined;}}if(!controller.signal.aborted)throw e;}
   finally{clearTimeout(timer);clearTimeout(playbackTimer);if(pending===controller)pending=undefined;}
 }
+
+export async function prepareVoice(text:string,token:string,speed:number,style:string,signal:AbortSignal){
+ const response=await fetch('http://127.0.0.1:8765/speak',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({text,speed,style}),signal:AbortSignal.any([signal,AbortSignal.timeout(35000)])});
+ if(!response.ok)throw Error('音声合成 HTTP '+response.status);
+ const blob=await response.blob();signal.throwIfAborted();return blob;
+}
+export async function playPreparedVoice(blob:Blob,signal:AbortSignal){
+ signal.throwIfAborted();stopVoice();
+ const controller=new AbortController();pending=controller;
+ const url=URL.createObjectURL(blob),audio=new Audio(url);current=audio;
+ const abort=()=>controller.abort();signal.addEventListener('abort',abort,{once:true});
+ let timer:ReturnType<typeof setTimeout>|undefined;
+ try{
+  const sink=localStorage.getItem(outputKey);
+  if(sink){const routed=audio as HTMLAudioElement & {setSinkId?:(id:string)=>Promise<void>};if(!routed.setSinkId)throw Error('出力先指定非対応');await routed.setSinkId(sink);}
+  controller.signal.throwIfAborted();
+  const done=new Promise<boolean>(resolve=>{audio.onended=()=>resolve(true);audio.onerror=audio.onpause=()=>resolve(false);controller.signal.addEventListener('abort',()=>{audio.pause();resolve(false);},{once:true});timer=setTimeout(()=>{controller.abort();resolve(false);},180000);});
+  await audio.play();if(!await done&&!signal.aborted)throw Error('音声再生中断');
+ }finally{clearTimeout(timer);signal.removeEventListener('abort',abort);audio.pause();URL.revokeObjectURL(url);if(current===audio)current=undefined;if(pending===controller)pending=undefined;}
+}
