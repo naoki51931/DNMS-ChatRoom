@@ -96,3 +96,6 @@ CI run 47248780977: 7 tests passed; 24/64/128/256 actors, serialized actor data 
 
 ### Voice Agent 開発状況（2026-12-15）
 [VOICE_ROADMAP.md](VOICE_ROADMAP.md) を参照。基礎WindowsパッケージのCI成功。実機通話・Android・連続音声処理・ONNX音声合成は未完成。通話記憶保存は既定ON、外部通話は相手の同意が必要。正式版ではなく開発プレビュー段階。
+
+## Phase 2 開発プレビュー（2026-12-15）
+P01–P15全工程着手。正式版ではない。ローカルTTS、発話境界付き録音、順次自動応答、試験的割り込み、LINE/X共通手動音声経路、24人順次返答、汎用ONNX推論、INT8比較、承認付きモデル取得、Android HTTPSブラウザ標準音声、耐久試験ツールを追加。自動着信・発信は許可判定のみ。既定Windows ZIPはWhisper/ONNX無効の基礎ビルドで、モデル・DLL・仮想ケーブルは別途必要。実機通話、専用ONNX合成、Android APK、性能・耐久目標は未検証。GitHub ActionsのZIPは開発用成果物であり正式Releaseではない。CI成功と実機受入を区別する。
