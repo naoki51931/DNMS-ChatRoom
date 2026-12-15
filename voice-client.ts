@@ -8,7 +8,7 @@ export async function chooseVoiceOutput(){
   if(!Number.isInteger(index)||index<0||index>devices.length)throw Error('無効な出力先');
   localStorage.setItem(outputKey,index===0?'':devices[index-1].deviceId);
 }
-export function hasVoiceOutput(){return !!localStorage.getItem(outputKey);}
+export async function hasVoiceOutput(){const id=localStorage.getItem(outputKey);if(!id||!navigator.mediaDevices?.enumerateDevices)return false;try{const devices=await navigator.mediaDevices.enumerateDevices();const audio=new Audio() as HTMLAudioElement & {setSinkId?:(id:string)=>Promise<void>};if(!devices.some(d=>d.kind==='audiooutput'&&d.deviceId===id)||!audio.setSinkId)return false;await audio.setSinkId(id);return true;}catch{return false;}}
 let current: HTMLAudioElement | undefined;
 let pending: AbortController | undefined;
 export function stopVoice() {
