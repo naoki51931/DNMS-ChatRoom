@@ -19,6 +19,29 @@ function voiceCache(key:string, value?:Blob):Promise<Blob|undefined>{
   }catch{resolve(undefined);}
  });
 }
+// Save the exact synthesized call clips in a single WAV for instant history playback.
+export async function saveCallVoice(text:string,actor:number,clips:Blob[]){
+ if(!clips.length)return;
+ try{
+ let fmt:Uint8Array|undefined;const data:Uint8Array[]=[];let total=0;
+ for(const clip of clips){
+ const bytes=new Uint8Array(await clip.arrayBuffer()),v=new DataView(bytes.buffer);
+ const tag=(p:number)=>String.fromCharCode(...bytes.subarray(p,p+4));
+ if(bytes.length<44||tag(0)!=='RIFF'||tag(8)!=='WAVE')return;
+ let f:Uint8Array|undefined,d:Uint8Array|undefined;
+ for(let p=12;p+8<=bytes.length;){const n=v.getUint32(p+4,true),end=p+8+n;if(end>bytes.length)return;if(tag(p)==='fmt ')f=bytes.slice(p+8,end);if(tag(p)==='data')d=bytes.slice(p+8,end);p=end+n%2;}
+ if(!f||f.length<16||!d)return;
+ if(fmt&&(fmt.length!==f.length||fmt.some((x,i)=>x!==f![i])))return;
+ fmt=f;data.push(d);total+=d.length;if(total>32*1024*1024)return;
+ }
+ if(!fmt)return;
+ const pad=fmt.length%2,h=new Uint8Array(28+fmt.length+pad),v=new DataView(h.buffer);
+ const put=(p:number,t:string)=>h.set(Array.from(t,c=>c.charCodeAt(0)),p);
+ put(0,'RIFF');v.setUint32(4,h.length+total+total%2-8,true);put(8,'WAVE');put(12,'fmt ');v.setUint32(16,fmt.length,true);h.set(fmt,20);put(20+fmt.length+pad,'data');v.setUint32(24+fmt.length+pad,total,true);
+ const blob=new Blob([h.buffer,...data.map(d=>d.buffer as ArrayBuffer),new Uint8Array(total%2).buffer],{type:'audio/wav'});
+ await voiceCache(JSON.stringify(['call-nao-v1',actor,text]),blob);
+ }catch(e){console.warn('[DNMS voice] 通話音声保存失敗',e);}
+}
 const outputKey='dnms.voice.output';
 export async function chooseVoiceOutput(){
   if(!navigator.mediaDevices?.enumerateDevices)throw Error('音声デバイス選択非対応');
@@ -38,7 +61,7 @@ export function stopVoice() {
 }
 let preparedActive=false;
 export function isCallVoicePlaying(){return preparedActive;}
-export async function speakVoice(text:string, token:string, speed=1, style='Neutral', reading?:string) {
+export async function speakVoice(text:string, token:string, speed=1, style='Neutral', reading?:string, actor?:number) {
   if(preparedActive)throw Error('通話音声の再生中です。通話終了後に再生してください');
   stopVoice();
   const controller=new AbortController(); pending=controller;
@@ -47,7 +70,8 @@ export async function speakVoice(text:string, token:string, speed=1, style='Neut
   let url:string|undefined;
   try {
     const key=JSON.stringify(['nao-v1',text,reading??text,speed,style]);
-    let blob=await voiceCache(key);
+    let blob=actor===undefined?undefined:await voiceCache(JSON.stringify(['call-nao-v1',actor,text]));
+    blob??=await voiceCache(key);
     if(!blob){
     const response=await fetch('/__dnms/voice/speak',{method:'POST',headers:{'Content-Type':'application/json','x-dnms-voice':'1'},body:JSON.stringify({text,reading,speed,style}),signal:controller.signal});
     if(!response.ok)throw Error('音声合成 HTTP '+response.status+': '+(await response.text()).slice(0,300));
