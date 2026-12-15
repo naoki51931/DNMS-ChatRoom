@@ -36,12 +36,16 @@ def serve():
             self.send_header("Access-Control-Allow-Headers","Content-Type, Authorization")
             self.end_headers()
         def do_POST(self):
-            if self.path not in {"/speak","/listen"} or self.headers.get("Origin") not in origins or not hmac.compare_digest(self.headers.get("Authorization",""),"Bearer "+token):
+            if self.path not in {"/speak","/listen","/health"} or self.headers.get("Origin") not in origins or not hmac.compare_digest(self.headers.get("Authorization",""),"Bearer "+token):
                 self.reply(403); return
             try:
                 n=int(self.headers.get("Content-Length","0"))
                 if not 0<n<=16000: raise ValueError()
                 data=json.loads(self.rfile.read(n))
+                if self.path=="/health":
+                    audio=synthesize("こんにちは。",port=int(os.environ.get("DNMS_TTS_PORT","5000")))
+                    self.reply(200,json.dumps({"tts":True,"wav_bytes":len(audio)}).encode(),"application/json")
+                    return
                 if self.path=="/listen":
                     engine=os.environ.get("DNMS_VOICE_ENGINE")
                     model=os.environ.get("DNMS_WHISPER_MODEL")
@@ -55,7 +59,7 @@ def serve():
                         result=subprocess.run([engine,"--transcribe-pcm",model,pcm],check=True,timeout=60,capture_output=True)
                     self.reply(200,json.dumps({"text":result.stdout.decode("utf-8").strip()},ensure_ascii=False).encode("utf-8"),"application/json; charset=utf-8")
                     return
-                audio=synthesize(data["text"],speed=float(data.get("speed",1)),style=data.get("style","Neutral"))
+                audio=synthesize(data["text"],speed=float(data.get("speed",1)),style=data.get("style","Neutral"),port=int(os.environ.get("DNMS_TTS_PORT","5000")))
                 self.reply(200,audio,"audio/wav")
             except (ValueError,KeyError,TypeError):
                 self.reply(400,b"Invalid request")
