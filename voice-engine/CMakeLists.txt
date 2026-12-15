@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.20)
+project(dnms_voice LANGUAGES CXX)
+add_executable(dnms_voice src/main.cpp)
+target_compile_features(dnms_voice PRIVATE cxx_std_20)
+set_target_properties(dnms_voice PROPERTIES CXX_EXTENSIONS OFF)
+enable_testing()
+add_test(NAME voice_self_test COMMAND dnms_voice --self-test)
