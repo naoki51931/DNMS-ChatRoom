@@ -1,5 +1,5 @@
 import {createBargeMonitor} from './voice-barge.ts';
-import {stopVoice,chooseVoiceOutput,hasVoiceOutput,filterVoiceEcho,markVoiceEcho} from './voice-client.ts';
+import {stopVoice,chooseVoiceOutput,hasVoiceOutput,filterVoiceEcho,markVoiceEcho,monitorAcousticEcho,isAcousticEcho} from './voice-client.ts';
 export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,signal:AbortSignal,remember:boolean)=>Promise<void>){
  const panel=document.createElement('details'),title=document.createElement('summary');
  title.textContent='音声通話（試験版）';
@@ -41,12 +41,12 @@ export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,
  const Ctor=w.SpeechRecognition??w.webkitSpeechRecognition;
  if(!Ctor){status.textContent='ブラウザ音声認識非対応';return;}
  if(!confirm('PCマイクを使用します。音声認識はブラウザ提供元のサービスに送信される場合があります。開始しますか？'))return;
- external.checked=false;consent.checked=true;testMode=true;session=new AbortController();const s=session;refresh();
+ external.checked=false;consent.checked=true;testMode=true;session=new AbortController();const s=session;refresh();void monitorAcousticEcho(s.signal).catch(e=>console.warn('[DNMS voice] 音響照合非対応',e));
  const next=()=>{
  if(!testMode||session!==s||s.signal.aborted)return;
  const r=new Ctor();testRec=r;r.lang='ja-JP';r.continuous=true;r.interimResults=true;
  let heard='',failed=false,acknowledged=false,processed=0;
- r.onresult=e=>{if(session!==s||!testMode)return;const results=Array.from(e.results);const fresh=results.slice(processed);const finals=fresh.filter(v=>v.isFinal);heard=filterVoiceEcho(finals.map(v=>v[0].transcript).join('').trim());const draft=filterVoiceEcho(fresh.map(v=>v[0].transcript).join('').trim());processed+=finals.length;if(draft&&turn&&!turn.signal.aborted){turn.abort();stopVoice();}if(draft)input.value=draft;if(heard){queuedSpeech=[queuedSpeech,heard].filter(Boolean).join(' ');heard='';if(!busy){input.value=queuedSpeech;queuedSpeech='';void sendTurn();}acknowledged=false;return;}clearTimeout(ackTimer);if(!busy&&!acknowledged&&draft.length>=8&&results.some(v=>!v.isFinal)&&'speechSynthesis'in window){ackTimer=setTimeout(()=>{if(session!==s||testRec!==r||acknowledged)return;acknowledged=true;ack=new SpeechSynthesisUtterance('うん');ack.lang='ja-JP';ack.volume=0.35;ack.onend=ack.onerror=()=>{ack=undefined;};markVoiceEcho('うん');speechSynthesis.speak(ack);},650);}};
+ r.onresult=e=>{if(session!==s||!testMode)return;const results=Array.from(e.results);const fresh=results.slice(processed);const finals=fresh.filter(v=>v.isFinal);heard=filterVoiceEcho(finals.map(v=>v[0].transcript).join('').trim());const draft=filterVoiceEcho(fresh.map(v=>v[0].transcript).join('').trim());processed+=finals.length;if(isAcousticEcho()&&!draft&&!heard)return;if(draft&&turn&&!turn.signal.aborted){turn.abort();stopVoice();}if(draft)input.value=draft;if(heard){queuedSpeech=[queuedSpeech,heard].filter(Boolean).join(' ');heard='';if(!busy){input.value=queuedSpeech;queuedSpeech='';void sendTurn();}acknowledged=false;return;}clearTimeout(ackTimer);if(!busy&&!acknowledged&&draft.length>=8&&results.some(v=>!v.isFinal)&&'speechSynthesis'in window){ackTimer=setTimeout(()=>{if(session!==s||testRec!==r||acknowledged)return;acknowledged=true;ack=new SpeechSynthesisUtterance('うん');ack.lang='ja-JP';ack.volume=0.35;ack.onend=ack.onerror=()=>{ack=undefined;};markVoiceEcho('うん');speechSynthesis.speak(ack);},650);}};
  r.onerror=e=>{if(e.error!=='no-speech'){failed=true;status.textContent='マイク認識: '+e.error;}};
  r.onend=()=>{clearAck();if(testRec===r)testRec=undefined;if(session!==s||!testMode)return;if(failed){session=undefined;testMode=false;s.abort();refresh();return;}void(async()=>{if(session===s&&testMode)setTimeout(next,150);})();};
  try{status.textContent='テスト通話：マイク待機';r.start();}catch(e){status.textContent=String(e);testMode=false;session=undefined;s.abort();refresh();}
