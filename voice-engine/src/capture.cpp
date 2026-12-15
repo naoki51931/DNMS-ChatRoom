@@ -41,7 +41,9 @@ int probe_capture(){std::cerr<<"WASAPI requires Windows\n";return 1;}
 #include <fstream>
 #include <algorithm>
 #include <cstdint>
-int record_pcm(const char* path,int seconds,const wchar_t* endpoint){
+#include <cmath>
+#include "vad.hpp"
+int record_pcm(const char* path,int seconds,const wchar_t* endpoint,bool detect){
     if(seconds<1||seconds>120)return 1;
     if(FAILED(CoInitializeEx(nullptr,COINIT_MULTITHREADED)))return 1;
     struct ComGuard{~ComGuard(){CoUninitialize();}} guard;
@@ -62,7 +64,8 @@ int record_pcm(const char* path,int seconds,const wchar_t* endpoint){
     if(FAILED(client->Start()))return 1;
     struct StopGuard{IAudioClient* client;~StopGuard(){client->Stop();}} stop{client.Get()};
     const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(seconds+5);
-    while(pcm.size()<target&&std::chrono::steady_clock::now()<deadline){
+    SpeechEndpoint vad;size_t analyzed=0;bool ended=false,started=false;
+    while(!ended&&pcm.size()<target&&std::chrono::steady_clock::now()<deadline){
         UINT32 packet=0;
         if(FAILED(capture->GetNextPacketSize(&packet)))return 1;
         if(!packet){std::this_thread::sleep_for(std::chrono::milliseconds(5));continue;}
@@ -73,13 +76,20 @@ int record_pcm(const char* path,int seconds,const wchar_t* endpoint){
         else if(data)pcm.insert(pcm.end(),data,data+count);
         else {capture->ReleaseBuffer(frames);return 1;}
         if(FAILED(capture->ReleaseBuffer(frames)))return 1;
+        if(detect)while(analyzed+1024<=pcm.size()){
+            double sum=0;for(size_t j=analyzed;j<analyzed+1024;j+=2){int v=pcm[j]|(int(pcm[j+1])<<8);if(v>=32768)v-=65536;sum+=double(v)*v;}
+            analyzed+=1024;auto event=vad.update(std::sqrt(sum/512)>500?0.8f:0.1f);
+            if(event==SpeechEvent::start)started=true;
+            if(event==SpeechEvent::end){ended=true;pcm.resize(analyzed);break;}
+        }
     }
-    if(pcm.size()!=target)return 1;
+    if(!ended&&pcm.size()!=target)return 1;
+    if(detect&&!started)pcm.clear();
     std::ofstream out(path,std::ios::binary|std::ios::trunc);
     return out.write(reinterpret_cast<const char*>(pcm.data()),static_cast<std::streamsize>(pcm.size()))?0:1;
 }
 #else
-int record_pcm(const char*,int,const wchar_t*){return 1;}
+int record_pcm(const char*,int,const wchar_t*,bool){return 1;}
 #endif
 
 #ifdef _WIN32
