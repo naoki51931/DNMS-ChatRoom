@@ -11,7 +11,11 @@ public:
     bool push(float value) { if (count == N) return false; data[tail] = value; tail = (tail + 1) % N; ++count; return true; }
     bool pop(float& value) { if (!count) return false; value = data[head]; head = (head + 1) % N; --count; return true; }
 };
+int probe_capture();
+int probe_stt(const char* model);
 int main(int argc, char** argv) {
+    if(argc==2 && std::string_view(argv[1])=="--probe-capture") return probe_capture();
+    if(argc==3 && std::string_view(argv[1])=="--probe-stt") return probe_stt(argv[2]);
     if (argc == 2 && std::string_view(argv[1]) == "--self-test") {
         RingBuffer<2> b; float v = 0;
         if (b.pop(v) || !b.push(1) || !b.push(2) || b.push(3) || !b.pop(v) || v != 1 || !b.push(3) || !b.pop(v) || v != 2 || !b.pop(v) || v != 3 || b.pop(v)) return 1;
