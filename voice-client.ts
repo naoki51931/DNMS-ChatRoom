@@ -37,8 +37,9 @@ export function stopVoice() {
   if(current){current.pause(); current=undefined;}
 }
 let preparedActive=false;
+export function isCallVoicePlaying(){return preparedActive;}
 export async function speakVoice(text:string, token:string, speed=1, style='Neutral', reading?:string) {
-  if(preparedActive){console.warn('[DNMS voice] 通話再生中のため通常再生を保留');return;}
+  if(preparedActive)throw Error('通話音声の再生中です。通話終了後に再生してください');
   stopVoice();
   const controller=new AbortController(); pending=controller;
   let playbackTimer:ReturnType<typeof setTimeout>|undefined;
