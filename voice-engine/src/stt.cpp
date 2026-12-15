@@ -20,8 +20,9 @@ int probe_stt(const char* model){
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <sstream>
 #ifdef DNMS_WITH_WHISPER
-static int transcribe_loaded(whisper_context* ctx,const char* input){
+static int transcribe_loaded(whisper_context* ctx,const char* input,std::ostream& out){
     std::ifstream in(input,std::ios::binary|std::ios::ate);
     if(!in)return 1;
     const auto size=static_cast<std::streamoff>(in.tellg());
@@ -39,14 +40,14 @@ static int transcribe_loaded(whisper_context* ctx,const char* input){
     params.print_timestamps=false; params.translate=false;
     if(whisper_full(ctx,params,samples.data(),static_cast<int>(samples.size()))!=0)return 1;
     for(int i=0;i<whisper_full_n_segments(ctx);++i)
-        std::cout<<whisper_full_get_segment_text(ctx,i);
-    std::cout<<"\n";return 0;
+        out<<whisper_full_get_segment_text(ctx,i);
+    out<<"\n";return 0;
 }
 #endif
 int transcribe_pcm(const char* model,const char* input){
 #ifdef DNMS_WITH_WHISPER
     std::unique_ptr<whisper_context,decltype(&whisper_free)> ctx(whisper_init_from_file_with_params(model,whisper_context_default_params()),whisper_free);
-    return ctx?transcribe_loaded(ctx.get(),input):1;
+    return ctx?transcribe_loaded(ctx.get(),input,std::cout):1;
 #else
     (void)model;(void)input;
     std::cerr<<"Build with DNMS_WITH_WHISPER=ON\n";return 1;
@@ -62,9 +63,11 @@ int stt_worker(const char* model){
     while(std::getline(std::cin,path)){
         if(path=="QUIT")break;
         if(path.empty()||path.size()>4096){std::cout<<"ERROR"<<std::endl;continue;}
-        // One request at a time; DONE or ERROR terminates the response.
-        auto rc=transcribe_loaded(ctx.get(),path.c_str());
-        std::cout<<(rc==0?"DONE":"ERROR")<<std::endl;
+        std::ostringstream transcript;
+        auto rc=transcribe_loaded(ctx.get(),path.c_str(),transcript);
+        auto value=transcript.str();
+        if(rc||value.size()>65536){std::cout<<"ERROR"<<std::endl;continue;}
+        std::cout<<"OK "<<value.size()<<"\n"<<value<<std::flush;
     }
     return 0;
 #else
