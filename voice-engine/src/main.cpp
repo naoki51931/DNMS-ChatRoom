@@ -1,3 +1,4 @@
+#include "call_state.hpp"
 #include "interrupt.hpp"
 #include "sse.hpp"
 #include "work_queue.hpp"
@@ -55,6 +56,10 @@ int main(int argc, char** argv) {
         std::thread interrupter([&]{gate.interrupt();});interrupter.join();
         if(gate.valid(first))return 1;
         auto second=gate.begin();if(!gate.valid(second)||gate.valid(first))return 1;
+        CallSession call;
+        if(!call.begin(CallChannel::line)||call.begin(CallChannel::x)||!call.connected()||!call.end()||!call.disconnected())return 1;
+        if(!call.begin(CallChannel::x))return 1;
+        call.fail();if(!call.reset()||call.state()!=CallState::idle)return 1;
         SpeechEndpoint vad;
         if(vad.update(0.8f)!=SpeechEvent::none || vad.update(0.8f)!=SpeechEvent::none || vad.update(0.8f)!=SpeechEvent::start)return 1;
         for(int i=0;i<11;++i)if(vad.update(0.1f)!=SpeechEvent::none)return 1;
