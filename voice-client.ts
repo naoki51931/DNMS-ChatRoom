@@ -19,11 +19,11 @@ export async function speakVoice(text:string, token:string, speed=1, style='Neut
   stopVoice();
   const controller=new AbortController(); pending=controller;
   let playbackTimer:ReturnType<typeof setTimeout>|undefined;
-  const timer=setTimeout(()=>controller.abort(),35000);
+  const timer=setTimeout(()=>controller.abort(),195000);
   let url:string|undefined;
   try {
-    const response=await fetch('http://127.0.0.1:8765/speak',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({text,reading,speed,style}),signal:controller.signal});
-    if(!response.ok)throw Error('音声合成 HTTP '+response.status);
+    const response=await fetch('/__dnms/voice/speak',{method:'POST',headers:{'Content-Type':'application/json','x-dnms-voice':'1'},body:JSON.stringify({text,reading,speed,style}),signal:controller.signal});
+    if(!response.ok)throw Error('音声合成 HTTP '+response.status+': '+(await response.text()).slice(0,300));
     const blob=await response.blob();
     if(controller.signal.aborted)return;
     url=URL.createObjectURL(blob);
@@ -43,7 +43,7 @@ export async function speakVoice(text:string, token:string, speed=1, style='Neut
     await audio.play();
     clearTimeout(timer);
     if(!await finished&&!controller.signal.aborted)throw Error('音声再生中断・タイムアウト');
-  }catch(e){if(url){URL.revokeObjectURL(url);if(current?.src===url){current.pause();current=undefined;}}if(!controller.signal.aborted)throw e;}
+  }catch(e){if(url){URL.revokeObjectURL(url);if(current?.src===url){current.pause();current=undefined;}}if(!controller.signal.aborted)throw e; if(pending===controller)throw Error('音声合成タイムアウトまたは停止');}
   finally{clearTimeout(timer);clearTimeout(playbackTimer);if(pending===controller)pending=undefined;}
 }
 
