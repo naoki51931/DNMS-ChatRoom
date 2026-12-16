@@ -1,4 +1,4 @@
-import {stopVoice,playPreparedVoice} from './voice-client';
+import {stopVoice,playPreparedVoice,finishCallThinking} from './voice-client';
 export function createVoiceQueue(signal:AbortSignal,prepare:(text:string,signal:AbortSignal)=>Promise<Blob>){
  const controller=new AbortController();let chain=Promise.resolve(),synthesis=Promise.resolve(),failure:unknown,failed=false,closed=false;
  const abort=()=>{closed=true;controller.abort();stopVoice();};
@@ -10,7 +10,7 @@ export function createVoiceQueue(signal:AbortSignal,prepare:(text:string,signal:
  // Allow one prefetched clip; further synthesis waits for the preceding playback.
  synthesis=Promise.all([ready,previousPlayback]).then(()=>{},()=>{});
  const safe=ready.then(blob=>({blob}),error=>({error}));
- chain=previousPlayback.then(async()=>{const result=await safe;if(closed||failed)return;if('error'in result)throw result.error;await playPreparedVoice(result.blob,controller.signal);}).catch(e=>{failed=true;failure=e;controller.abort();stopVoice();});
+ chain=previousPlayback.then(async()=>{const result=await safe;if(closed||failed)return;if('error'in result)throw result.error;await finishCallThinking(signal);if(closed||failed)return;await playPreparedVoice(result.blob,controller.signal);}).catch(e=>{failed=true;failure=e;controller.abort();stopVoice();});
  },
  async drain(){await chain;signal.throwIfAborted();if(failed)throw failure;},
  async close(){abort();signal.removeEventListener('abort',abort);await chain;await synthesis;}

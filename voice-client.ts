@@ -154,3 +154,52 @@ export async function playPreparedVoice(blob:Blob,signal:AbortSignal){
   markVoiceEcho(...(clipText.get(blob)??[]));await setAcousticReference(blob,audio).catch(console.warn);controller.signal.throwIfAborted();await audio.play();if(!await done&&!signal.aborted)console.warn('[DNMS voice] 通話音声クリップ中断',new Date().toISOString(),audio.error);
  }finally{if(acousticRef?.audio===audio)acousticRef=undefined;echoUntil=Date.now()+1500;preparedActive=false;clearTimeout(timer);signal.removeEventListener('abort',abort);audio.pause();URL.revokeObjectURL(url);if(current===audio)current=undefined;if(pending===controller)pending=undefined;}
 }
+
+
+// A short acknowledgement is separate from reply clips and never enters chat history.
+const thinkingText='うん、ちょっと考えてるね。';
+const thinkingKey=JSON.stringify(['call-thinking-v1',thinkingText]);
+export async function warmCallThinking(signal:AbortSignal){
+ let blob=await voiceCache(thinkingKey);
+ signal.throwIfAborted();
+ if(!blob||blob.size<=44){
+  blob=await prepareVoice(thinkingText,'local',1,'Neutral',signal,thinkingText);
+  if(blob.size<=44)throw Error('待機音声が空です');
+  void voiceCache(thinkingKey,blob);
+ }
+ clipText.set(blob,[thinkingText]);
+ return blob;
+}
+const thinkingTurns=new WeakMap<AbortSignal,{finish:()=>Promise<void>;cancel:()=>void}>();
+// The device voice is only a local fallback; never bypass a configured output.
+function playThinkingFallback(signal:AbortSignal):Promise<void>{
+ if(signal.aborted||!('speechSynthesis'in window)||localStorage.getItem(outputKey))return Promise.resolve();
+ return new Promise(resolve=>{
+  const u=new SpeechSynthesisUtterance(thinkingText);u.lang='ja-JP';
+  const finish=()=>{clearTimeout(timer);signal.removeEventListener('abort',abort);u.onend=u.onerror=null;markVoiceEcho(thinkingText);resolve();};
+  const abort=()=>{finish();speechSynthesis.cancel();};
+  const timer=setTimeout(abort,4000);
+  u.onend=u.onerror=finish;u.onstart=()=>markVoiceEcho(thinkingText);
+  signal.addEventListener('abort',abort,{once:true});
+  try{markVoiceEcho(thinkingText);speechSynthesis.speak(u);}catch{finish();}
+ });
+}
+export function beginCallThinking(signal:AbortSignal,getClip:()=>Blob|undefined,allowFallback:boolean){
+ const controller=new AbortController();let playback=Promise.resolve();
+ let timer:ReturnType<typeof setTimeout>|undefined;
+ const cancel=()=>{clearTimeout(timer);controller.abort();signal.removeEventListener('abort',cancel);thinkingTurns.delete(signal);};
+ const finish=async()=>{clearTimeout(timer);await playback;};
+ if(signal.aborted)return cancel;
+ thinkingTurns.set(signal,{finish,cancel});
+ signal.addEventListener('abort',cancel,{once:true});
+ timer=setTimeout(()=>{
+  if(controller.signal.aborted)return;
+  const clip=getClip();
+  playback=(async()=>{
+   if(clip)await playPreparedVoice(clip,AbortSignal.any([controller.signal,AbortSignal.timeout(5000)]));
+   else if(allowFallback)await playThinkingFallback(controller.signal);
+  })().catch(e=>{if(!controller.signal.aborted)console.warn('[DNMS voice] 待機音声を省略',e);});
+ },650);
+ return cancel;
+}
+export async function finishCallThinking(signal:AbortSignal){await thinkingTurns.get(signal)?.finish();}
