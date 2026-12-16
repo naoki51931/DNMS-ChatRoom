@@ -9,7 +9,7 @@
     "prebuild": "node sync.mjs",
     "build": "tsc --noEmit && vite build --base=./",
     "pretest": "node sync.mjs",
-    "test": "node --experimental-strip-types --test policy.test.mts voice-reading.test.mts voice-thinking.test.mjs",
+    "test": "node --experimental-strip-types --test policy.test.mts voice-reading.test.mts voice-thinking.test.mjs voice-ptt.test.mjs",
     "dev:pc": "node pc-agent/start-pc.mjs"
   },
   "devDependencies": {
