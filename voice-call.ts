@@ -93,6 +93,13 @@ export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,
  try{status.textContent='テスト通話：マイク待機';r.start();}catch(e){status.textContent=String(e);testMode=false;session=undefined;s.abort();refresh();}
  };next();
  };
+ window.addEventListener('dnms-x-call-connected',()=>{
+  panel.open=true;panel.scrollIntoView({block:'nearest'});
+  if(session||busy){status.textContent='既存の通話を終了してからX通話を開始してください。';return;}
+  external.checked=true;channel.value='x';pushMode.checked=false;barge.checked=false;auto.checked=true;handsfree.checked=true;input.value='';
+  consent.checked=consent.checked&&confirm('相手は会話内容の履歴・記憶への保存にも同意していますか？ キャンセルなら保存しません。');
+  refresh();start.click();
+ });
  window.addEventListener('pagehide',()=>{if(session)end.click();});
  const output=document.createElement('button');output.type='button';output.textContent='音声出力先設定';output.onclick=()=>{if(session||busy){status.textContent='通話終了後に変更してください';return;}void chooseVoiceOutput().then(()=>{status.textContent='出力先設定を確認しました';}).catch(e=>{status.textContent=String(e);});};
  const check=document.createElement('button');check.type='button';check.textContent='音声モデル接続テスト';check.onclick=async()=>{if(session||busy)return;busy=true;refresh();try{const res=await fetch('/__dnms/voice/speak',{method:'POST',headers:{'Content-Type':'application/json','x-dnms-voice':'1'},body:JSON.stringify({text:'こんにちは。',speed:1}),signal:AbortSignal.timeout(195000)});if(!res.ok)throw Error('音声モデル接続 HTTP '+res.status);const data=await res.blob();status.textContent='音声合成成功: '+data.size+' bytes';}catch(e){status.textContent=String(e);}finally{busy=false;refresh();}};

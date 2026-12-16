@@ -5,6 +5,8 @@ let voiceGroupOffset=0;
 import {createVoiceQueue} from './voice-queue';
 import {mountMobileVoice} from './mobile-voice.ts';
 import {mountVoiceCall} from './voice-call.ts';
+import {mountXOutgoing} from './x-call-outgoing';
+import {parseXCallCommand} from './x-call-extension/target.js';
 import {loadVoice,resolveVoice,editVoice} from './voice-profile.ts';
 import {speakVoice,stopVoice,prepareVoice,isCallVoicePlaying,saveCallVoice} from './voice-client.ts';
 import {memorySyncConfig} from './memory-sync-config';
@@ -208,6 +210,7 @@ if(location.hostname==='127.0.0.1'){
  window.addEventListener('submit',e=>{
   if(e.target!==el('form')||externalReplay)return;
   const field=el<HTMLInputElement>('message'),originalRequest=field.value.trim();
+  if(parseXCallCommand(originalRequest))return;
   const explicit=/(?:\b(?:LINE|TOMO|Twitter|X)\b|ライン|とも|トモ|ツイッター|エックス)/i.test(originalRequest);
   const implicit=!explicit&&!!defaultAndroidCommandApp&&/(?:して|やって|話して|返して|言って|送って|書いて|答えて|伝えて|見て|押して|読んで|調べて|考えて|作って)(?:ください|ね|よ)?[。！!？?\s]*$/.test(originalRequest)&&!/(?:しないで|送らないで|返信しない|禁止|するな)/.test(originalRequest);
   const request=implicit?(defaultAndroidCommandApp==='jp.naver.line.android'?'LINEで、':'TOMOで、')+originalRequest:originalRequest;
@@ -456,6 +459,7 @@ if(location.hostname==='127.0.0.1'){
  const androidOutgoingText=(app:string,text:string)=>app==='jp.naver.line.android'?'【奈央】'+externalFit(app,text.replace(/^(?:(?:【奈央】|（奈央）|\(奈央\))\s*)+/,'')):externalFit(app,text);
  const handleAndroidCommand=async(e:Event)=>{
  const field=el<HTMLInputElement>('message');const command=field.value.trim();
+ if(parseXCallCommand(command))return;
  const parsed=externalParsedOverride??parseExternalPost(command);
  const short=/^(?:@(?:NPC)?\d+\s*)?(?:実際に|自動で)?(?:投稿|送信|返信)(?:して|してください)[。！!]?$/;
  if(!parsed&&!short.test(command)&&!(['com.cdcraft.tomo.app','jp.naver.line.android'].includes(activeApp)&&/返信(?:して|してください)/.test(command)))return;
@@ -623,6 +627,7 @@ if(location.hostname==='127.0.0.1'){
  const open=(url:string)=>{window.open(url,'_blank','noopener,noreferrer');status.textContent='Xを開きました。操作前に @nao7w5zz を確認してください。';};
  button('ログイン・アカウント切替',()=>run('login'));
  button('DMを開く',()=>run('dm'));
+ mountXOutgoing(panel,el('form'),el<HTMLInputElement>('message'),status,selectLog);
  button('ポスト作成',()=>run('post','',draft.value));
  const postId=()=>{try{const u=new URL(target.value.trim());if(!['x.com','www.x.com','twitter.com','www.twitter.com'].includes(u.hostname)||u.protocol!=='https:')throw Error();const id=u.pathname.match(/\/status\/(\d+)/)?.[1];if(!id)throw Error();return id;}catch{status.textContent='XのポストURLを入力してください';return '';}};
  panel.append(target,externalLimitControl('com.twitter.android'),draft);
