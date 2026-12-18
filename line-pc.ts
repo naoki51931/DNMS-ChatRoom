@@ -16,7 +16,7 @@ export function mountLinePC(host:HTMLElement,voice:LineVoiceControls){
  const select=()=>window.dispatchEvent(new CustomEvent('dnms-operation-log-select',{detail:'line-pc'}));
  window.addEventListener('dnms-operation-log-select',e=>{log.hidden=(e as CustomEvent<string>).detail!=='line-pc';});
  const report=(message:string)=>{status.textContent=message;const line=document.createElement('div');line.textContent=new Date().toLocaleTimeString('ja-JP')+' '+message;entries.append(line);while(entries.children.length>20)entries.firstElementChild?.remove();log.scrollTop=log.scrollHeight;};
- const button=(label:string,action:()=>void)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>{select();action();};panel.append(b);return b;};
+ const button=(label:string,action:()=>void)=>{const b=document.createElement('button');b.type='button';b.textContent=label;if(/会話開始|発話を認識|発話送信/.test(label)){b.style.backgroundColor='#15803d';b.style.color='#fff';b.style.borderColor='#166534';}b.onclick=()=>{select();action();};panel.append(b);return b;};
  panel.append(title);
  panel.addEventListener('toggle',()=>{if(panel.open)select();});
  button('LINE（PC）を操作対象にする',()=>report('LINE PCを選択しました。'));
