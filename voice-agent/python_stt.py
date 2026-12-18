@@ -1,0 +1,145 @@
+"""Optional local CPU STT backend for DNMS. No capture until a user starts a call."""
+import collections
+import json
+import os
+from pathlib import Path
+import sys
+
+CONFIG = Path.home() / ".dnms-chatroom" / "stt.json"
+
+def read_config():
+    try:
+        d=json.loads(CONFIG.read_text(encoding="utf-8"))
+        endpoint=d["endpoint"]
+        model=d["model"]
+        if not isinstance(endpoint,dict) or not all(isinstance(endpoint.get(k),str) and endpoint[k] for k in ("name","hostapi")):
+            return None
+        if not isinstance(model,str) or not all((Path(model)/name).is_file() for name in ("model.bin","config.json","tokenizer.json")):
+            return None
+        return model,json.dumps(endpoint,ensure_ascii=False)
+    except (OSError,ValueError,KeyError,TypeError):
+        return None
+
+def devices(sd):
+    apis=sd.query_hostapis()
+    return [(i,{"name":v["name"],"hostapi":apis[v["hostapi"]]["name"]}) for i,v in enumerate(sd.query_devices()) if v["max_input_channels"]>0]
+
+def resolve_device(sd,endpoint):
+    identity=json.loads(endpoint)
+    matches=[i for i,d in devices(sd) if d==identity]
+    if len(matches)!=1:
+        raise RuntimeError("Configured input is missing or ambiguous; rerun setup")
+    i=matches[0]
+    info=sd.query_devices(i)
+    for rate in dict.fromkeys([16000,int(info["default_samplerate"])]):
+        for channels in [1,2]:
+            if channels>info["max_input_channels"]:
+                continue
+            try:
+                sd.check_input_settings(device=i,channels=channels,dtype="float32",samplerate=rate)
+                return i,rate,channels
+            except (ValueError,sd.PortAudioError):
+                pass
+    raise RuntimeError("Unsupported input format")
+
+def load_model(path):
+    from faster_whisper import WhisperModel
+    return WhisperModel(path,device="cpu",compute_type="int8",cpu_threads=4,local_files_only=True)
+
+def setup():
+    import sounddevice as sd
+    from faster_whisper.utils import download_model
+    options=devices(sd)
+    if not options: raise RuntimeError("No input devices")
+    print("LINE/Xのスピーカー出力につながる仮想録音デバイスを選択してください。奈央の音声出力用ケーブルや物理マイクは選ばないでください。")
+    for i,d in options: print(f'{i}: {d["name"]} [{d["hostapi"]}]')
+    chosen=int(input("録音デバイス番号: ").strip())
+    endpoint=next((d for i,d in options if i==chosen),None)
+    if endpoint is None: raise ValueError("Invalid input device")
+    print("Selected:",endpoint["name"],endpoint["hostapi"])
+    resolve_device(sd,json.dumps(endpoint,ensure_ascii=False))
+    if input("多言語Whisper baseを取得・再利用し、設定を保存しますか？ [y/N] ").strip().lower()!="y":
+        print("Cancelled");return
+    model=str(Path(download_model("base")).resolve())
+    load_model(model)
+    CONFIG.parent.mkdir(parents=True,exist_ok=True)
+    tmp=CONFIG.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"model":model,"endpoint":endpoint},ensure_ascii=False,indent=2),encoding="utf-8")
+    os.replace(tmp,CONFIG)
+    print("DNMS Python STT setup OK. ChatRoomを再起動してください。")
+
+def record(path,seconds,endpoint,detect):
+    import sounddevice as sd
+    import numpy as np
+    i,rate,channels=resolve_device(sd,endpoint)
+    frames=max(1,round(rate*.03))
+    blocks=collections.deque(maxlen=9)
+    collected=[]
+    started=False
+    quiet=0
+    count=max(1,round(seconds*rate/frames))
+    with sd.InputStream(device=i,samplerate=rate,channels=channels,dtype="float32",blocksize=frames) as stream:
+        for _ in range(count):
+            data,overflow=stream.read(frames)
+            if overflow: raise RuntimeError("Capture overflow")
+            mono=data.mean(axis=1)
+            if not detect:
+                collected.append(mono);continue
+            loud=float(np.sqrt(np.mean(mono*mono)))>=.008
+            if not started:
+                blocks.append(mono)
+                if loud:
+                    started=True
+                    collected.extend(blocks)
+                continue
+            collected.append(mono)
+            quiet=0 if loud else quiet+1
+            if quiet>=20: break
+    if not collected:
+        Path(path).write_bytes(b"");return
+    samples=np.concatenate(collected)
+    if rate!=16000:
+        # PyAV resampling supplies a filtered 16 kHz mono signal for Whisper.
+        import av
+        frame=av.AudioFrame.from_ndarray(samples.reshape(1,-1).astype("float32"),format="fltp",layout="mono")
+        frame.sample_rate=rate
+        resampler=av.AudioResampler(format="s16",layout="mono",rate=16000)
+        chunks=resampler.resample(frame)+resampler.resample(None)
+        pcm=np.concatenate([f.to_ndarray().reshape(-1) for f in chunks]).astype("<i2") if chunks else np.empty(0,dtype="<i2")
+    else:
+        pcm=(np.clip(samples,-1,1)*32767).astype("<i2")
+    Path(path).write_bytes(pcm.tobytes())
+
+def worker(path):
+    import numpy as np
+    model=load_model(path)
+    out=sys.stdout.buffer
+    out.write(b"READY\n");out.flush()
+    for line in sys.stdin.buffer:
+        try:
+            pcm=np.fromfile(line.decode("utf-8").rstrip("\r\n"),dtype="<i2").astype("float32")/32768
+            segments,_=model.transcribe(pcm,language="ja",beam_size=1,condition_on_previous_text=False,vad_filter=True)
+            result="".join(seg.text for seg in segments).strip().encode("utf-8")
+            if len(result)>65536: raise ValueError("STT result too large")
+            out.write(b"OK "+str(len(result)).encode()+b"\n"+result);out.flush()
+        except Exception:
+            out.write(b"ERROR\n");out.flush();return
+
+def main(args):
+    if args==["--setup"]: setup();return
+    if len(args)==2 and args[0]=="--check-capture":
+        import sounddevice as sd
+        resolve_device(sd,args[1]);return
+    if len(args)==2 and args[0]=="--probe-stt": load_model(args[1]);return
+    if len(args)==2 and args[0]=="--stt-worker": worker(args[1]);return
+    if len(args)==4 and args[0] in ("--record-pcm","--record-utterance"):
+        seconds=int(args[2])
+        if not 1<=seconds<=10: raise ValueError("Invalid capture duration")
+        record(args[1],seconds,args[3],args[0]=="--record-utterance");return
+    raise ValueError("Invalid command")
+
+if __name__=="__main__":
+    try: main(sys.argv[1:])
+    except Exception as exc:
+        print("DNMS Python STT:",type(exc).__name__,str(exc),file=sys.stderr)
+        sys.exit(1)

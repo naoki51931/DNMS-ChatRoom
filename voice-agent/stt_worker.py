@@ -31,12 +31,13 @@ class Worker:
         raise InterruptedError("Capture cancelled")
 
     def transcribe(self,engine,model,path,event):
+        engine=(engine,) if isinstance(engine,str) else tuple(engine)
         deadline=time.monotonic()+60
         try:
             if event.is_set():raise InterruptedError()
             if self.proc is None or self.proc.poll() is not None or self.key!=(engine,model):
                 self.close()
-                p=subprocess.Popen([engine,"--stt-worker",model],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
+                p=subprocess.Popen([*engine,"--stt-worker",model],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
                 self.proc=p
                 self.key=(engine,model)
                 messages=queue.Queue(maxsize=4)

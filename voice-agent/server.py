@@ -1,5 +1,6 @@
 """Local authenticated browser bridge. Start with DNMS_VOICE_TOKEN set."""
 import os
+import sys
 import json
 import hmac
 import subprocess
@@ -11,7 +12,20 @@ import re
 import time
 from tts import synthesize
 from stt_worker import Worker
+from python_stt import read_config
 import atexit
+
+def stt_config():
+    engine=os.environ.get("DNMS_VOICE_ENGINE")
+    model=os.environ.get("DNMS_WHISPER_MODEL")
+    endpoint=os.environ.get("DNMS_CAPTURE_ENDPOINT")
+    if not any((engine,model,endpoint)):
+        config=read_config()
+        if config:
+            model,endpoint=config
+            return [sys.executable,str(Path(__file__).with_name("python_stt.py"))],model,endpoint,[]
+    missing=[name for name,value in (("DNMS_VOICE_ENGINE",engine),("DNMS_WHISPER_MODEL",model),("DNMS_CAPTURE_ENDPOINT",endpoint)) if not value]
+    return [engine] if engine else [],model,endpoint,missing
 
 def serve():
     token=os.environ.get("DNMS_VOICE_TOKEN","")
@@ -92,22 +106,21 @@ def serve():
                 if not 0<n<=16000: raise ValueError()
                 data=json.loads(self.rfile.read(n))
                 if self.path=="/external-check":
-                    engine=os.environ.get("DNMS_VOICE_ENGINE")
-                    model=os.environ.get("DNMS_WHISPER_MODEL")
-                    endpoint=os.environ.get("DNMS_CAPTURE_ENDPOINT")
-                    missing=[name for name,value in (("DNMS_VOICE_ENGINE",engine),("DNMS_WHISPER_MODEL",model),("DNMS_CAPTURE_ENDPOINT",endpoint)) if not value]
+                    engine,model,endpoint,missing=stt_config()
                     if missing:
                         self.reply(400,("Missing settings: "+", ".join(missing)).encode()); return
                     if data.get("channel") not in {"line","x"}: raise ValueError("Invalid external channel")
                     try:
-                        subprocess.run([engine,"--check-capture",endpoint],check=True,timeout=10,capture_output=True)
+                        subprocess.run([*engine,"--check-capture",endpoint],check=True,timeout=10,capture_output=True)
                     except (OSError,subprocess.SubprocessError):
                         self.reply(502,b"Capture endpoint check failed"); return
                     try:
-                        subprocess.run([engine,"--probe-stt",model],check=True,timeout=30,capture_output=True)
+                        subprocess.run([*engine,"--probe-stt",model],check=True,timeout=30,capture_output=True)
                     except (OSError,subprocess.SubprocessError):
                         self.reply(502,b"Whisper probe failed"); return
-                    self.reply(200,b'{"configured":true}',"application/json")
+                    backend="python" if len(engine)>1 else "native"
+                    print(f"[DNMS voice bridge] STT backend: {backend}",flush=True)
+                    self.reply(200,json.dumps({"configured":True,"backend":backend}).encode(),"application/json")
                     return
                 if self.path=="/health":
                     audio=synthesize("こんにちは。",port=int(os.environ.get("DNMS_TTS_PORT","5000")))
@@ -118,14 +131,12 @@ def serve():
                     if not isinstance(key,str) or not re.fullmatch(r"[a-f0-9-]{36}",key): raise ValueError()
                     event=event_for(key)
                     if event.is_set(): raise InterruptedError()
-                    engine=os.environ.get("DNMS_VOICE_ENGINE")
-                    model=os.environ.get("DNMS_WHISPER_MODEL")
+                    engine,model,endpoint,missing=stt_config()
                     if not engine or not model: raise RuntimeError("Missing engine/model")
                     with tempfile.TemporaryDirectory() as folder:
                         pcm=str(Path(folder)/"capture.pcm")
                         detect=data.get("endpoint_detection") is True
-                        command=[engine,"--record-utterance" if detect else "--record-pcm",pcm,"10" if detect else "5"]
-                        endpoint=os.environ.get("DNMS_CAPTURE_ENDPOINT")
+                        command=[*engine,"--record-utterance" if detect else "--record-pcm",pcm,"10" if detect else "5"]
                         if data.get("external") is True and (not endpoint or data.get("channel") not in {"line","x"}): raise ValueError("External capture endpoint required")
                         if endpoint: command.append(endpoint)
                         run_capture(command,17,event)
