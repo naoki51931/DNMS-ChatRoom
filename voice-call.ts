@@ -14,7 +14,7 @@ export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,
  const push=document.createElement('button');push.type='button';push.textContent='🎙 押して話す・離して送信';push.style.backgroundColor='#15803d';push.style.color='#fff';push.style.borderColor='#166534';push.style.touchAction='none';push.style.userSelect='none';push.setAttribute('aria-pressed','false');
  const start=document.createElement('button'),end=document.createElement('button'),send=document.createElement('button'),status=document.createElement('span');
  for(const b of [start,end,send])b.type='button';
- start.textContent='通話開始';end.textContent='通話終了';send.textContent='発話送信';send.style.backgroundColor='#15803d';send.style.color='#fff';send.style.borderColor='#166534';
+ start.textContent='通話開始';start.style.backgroundColor='#15803d';start.style.color='#fff';start.style.borderColor='#166534';end.textContent='通話終了';send.textContent='発話送信';send.style.backgroundColor='#15803d';send.style.color='#fff';send.style.borderColor='#166534';
  const consent=document.createElement('input');consent.type='checkbox';consent.checked=true;const consentLabel=document.createElement('label');consentLabel.append(consent,document.createTextNode(' 通話内容を会話履歴・記憶に保存（既存の同期設定も適用）'));
  const auto=document.createElement('input');auto.type='checkbox';const autoLabel=document.createElement('label');autoLabel.append(auto,document.createTextNode(' 自動連続認識（発話終了検出）'));
  const handsfree=document.createElement('input');handsfree.type='checkbox';const handsfreeLabel=document.createElement('label');handsfreeLabel.append(handsfree,document.createTextNode(' 認識結果を自動送信（AIと交互に通話）'));
@@ -24,7 +24,7 @@ export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,
  const oneCable=document.createElement('input');oneCable.type='checkbox';oneCable.checked=true;
  const oneCableLabel=document.createElement('label');oneCableLabel.append(oneCable,document.createTextNode(' LINE/X：VB-CABLE 1本・通話中だけ自動切替'));
  const channel=document.createElement('select');for(const [value,label] of [['line','LINE'],['x','X（PC）']]){const option=document.createElement('option');option.value=value;option.textContent=label;channel.append(option);}
- const test=document.createElement('button');test.type='button';test.textContent='テスト通話（PCマイク・スピーカー）';
+ const test=document.createElement('button');test.type='button';test.textContent='テスト通話（PCマイク・スピーカー）';test.style.backgroundColor='#15803d';test.style.color='#fff';test.style.borderColor='#166534';
  type Rec=PushRecognizer;
  const w=window as unknown as {SpeechRecognition?:new()=>Rec;webkitSpeechRecognition?:new()=>Rec};
  let testRec:Rec|undefined,testMode=false;
