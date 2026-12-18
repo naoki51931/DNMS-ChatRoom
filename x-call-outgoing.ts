@@ -4,7 +4,7 @@ const extensionId='bopkfkhknimfeaggdbncjgpiibkcfggg';
 type Runtime={sendMessage:(id:string,message:unknown,callback:(response?:{status?:string;version?:string;reason?:string;contact?:{target?:string;name?:string;handle?:string;avatar?:string}})=>void)=>void;lastError?:{message?:string}};
 export function mountXOutgoing(panel:HTMLElement,form:HTMLElement,field:HTMLInputElement,status:HTMLElement,selectLog:()=>void){
  const target=document.createElement('input');target.placeholder='相手のX DM URL（空欄なら開いているXチャット）';target.setAttribute('aria-label','X通話相手');target.autocomplete='off';
- const dial=document.createElement('button');dial.type='button';dial.textContent='📞 X音声通話を発信';
+ const dial=document.createElement('button');dial.type='button';dial.textContent='📞 X音声通話を発信';dial.style.backgroundColor='#15803d';dial.style.color='#ffffff';dial.style.borderColor='#166534';
  const manual=document.createElement('button');manual.type='button';manual.textContent='Xで相手を開く（手動発信）';
  const connected=document.createElement('button');connected.type='button';connected.textContent='X接続済み・奈央の会話開始';
  const diagnose=document.createElement('button');diagnose.type='button';diagnose.textContent='拡張機能接続テスト（発信しない）';
