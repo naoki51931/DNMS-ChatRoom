@@ -92,7 +92,14 @@ def record(path,seconds,endpoint,detect,loopback=False):
     if loopback:
         from speaker_loopback import open_loopback
         stream,rate=open_loopback(endpoint)
-    else: stream,rate=open_input(sd,endpoint)
+    else:
+        if endpoint=="DNMS_PC_MIC":
+            options=[d for _,d in devices(sd) if not any(x in d["name"].lower() for x in ("cable","vb-audio","virtual","voicemeeter","stereo mix")) and any(x in d["name"].lower() for x in ("microphone","mic","マイク"))]
+            options.sort(key=lambda d:("realtek" not in d["name"].lower(),"WASAPI" not in d["hostapi"]))
+            if not options: raise RuntimeError("DNMS_CAPTURE_OPEN_FAILED")
+            endpoint=json.dumps(options[0],ensure_ascii=False)
+            print("[DNMS PC mic] "+options[0]["name"],file=sys.stderr)
+        stream,rate=open_input(sd,endpoint)
     frames=max(1,round(rate*.03))
     blocks=collections.deque(maxlen=9)
     collected=[]
