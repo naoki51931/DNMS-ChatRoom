@@ -2,7 +2,7 @@ import type {CallSource} from './voice-transcript.ts';
 import {createPushRecognition,type PushRecognizer} from './voice-ptt.ts';
 import {createBargeMonitor} from './voice-barge.ts';
 import {callLog,callLogText,onCallLog,callErrorKind} from './voice-call-log.ts';
-import {prepareVoice,playPreparedVoice,stopVoice,chooseVoiceOutput,hasVoiceOutput,filterVoiceEcho,markVoiceEcho,monitorAcousticEcho,isAcousticEcho,warmCallThinking,beginCallThinking} from './voice-client.ts';
+import {prepareVoice,playPreparedVoice,stopVoice,chooseVoiceOutput,savedVoiceOutput,hasVoiceOutput,filterVoiceEcho,markVoiceEcho,monitorAcousticEcho,isAcousticEcho,warmCallThinking,beginCallThinking} from './voice-client.ts';
 export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,signal:AbortSignal,remember:boolean,source:CallSource)=>Promise<void>,recordGreeting?:(text:string,clip:Blob,source:CallSource)=>void){
  const panel=document.createElement('details'),title=document.createElement('summary');
  title.textContent='音声通話（試験版）';
@@ -117,14 +117,25 @@ export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,
  }
  window.addEventListener('dnms-x-call-connected',()=>{connectExternal('x');});
  window.addEventListener('pagehide',()=>{if(session)end.click();});
- const output=document.createElement('button');output.type='button';output.textContent='音声出力先設定';output.onclick=()=>{if(session||busy){status.textContent='通話終了後に変更してください';return;}void chooseVoiceOutput().then(()=>{status.textContent='出力先設定を確認しました';}).catch(e=>{status.textContent=String(e);});};
+ const output=document.createElement('button');output.type='button';output.textContent='音声出力先設定';
+ const outputState=document.createElement('span');outputState.textContent='現在の出力先：確認中';
+ let outputGeneration=0;
+ const updateOutput=async()=>{const generation=++outputGeneration;let label:string;try{label=await savedVoiceOutput();}catch{label='保存状態を確認できません';}if(generation===outputGeneration)outputState.textContent='現在の出力先：'+label;};
+ const selectOutput=async()=>{
+  if(session||busy)return '通話終了後に変更してください。';
+  busy=true;output.disabled=true;refresh();
+  try{const result=await chooseVoiceOutput();status.textContent=result;return result;}
+  catch(e){const message=e instanceof Error?e.message:'出力先設定に失敗しました';status.textContent=message;return message;}
+  finally{await updateOutput();busy=false;output.disabled=false;refresh();}
+ };
+ output.onclick=()=>{void selectOutput();};void updateOutput();
  const check=document.createElement('button');check.type='button';check.textContent='音声モデル接続テスト';check.onclick=async()=>{if(session||busy)return;busy=true;refresh();try{const res=await fetch('/__dnms/voice/speak',{method:'POST',headers:{'Content-Type':'application/json','x-dnms-voice':'1'},body:JSON.stringify({text:'こんにちは。',speed:1}),signal:AbortSignal.timeout(195000)});if(!res.ok)throw Error('音声モデル接続 HTTP '+res.status);const data=await res.blob();status.textContent='音声合成成功: '+data.size+' bytes';}catch(e){status.textContent=String(e);}finally{busy=false;refresh();}};
  const logs=document.createElement('details');logs.open=true;const logTitle=document.createElement('summary');logTitle.textContent='通話診断ログ（会話本文なし）';
  const logArea=document.createElement('textarea');logArea.readOnly=true;logArea.rows=7;logArea.style.cssText='width:100%;font:12px monospace;white-space:pre;';logArea.value=callLogText();
  onCallLog(()=>{logArea.value=callLogText();logArea.scrollTop=logArea.scrollHeight;});
  const copyLog=document.createElement('button');copyLog.type='button';copyLog.textContent='ログをコピー';copyLog.onclick=()=>{void navigator.clipboard.writeText(logArea.value).catch(()=>{logArea.focus();logArea.select();});};
  logs.append(logTitle,logArea,copyLog);
- panel.append(title,test,check,consentLabel,pushLabel,autoLabel,handsfreeLabel,bargeLabel,externalLabel,channel,output,start,end,interrupt,listen,input,push,send,status,logs);host.before(panel);refresh();
+ panel.append(title,test,check,consentLabel,pushLabel,autoLabel,handsfreeLabel,bargeLabel,externalLabel,channel,output,outputState,start,end,interrupt,listen,input,push,send,status,logs);host.before(panel);refresh();
  const activeLine=()=>!!session&&external.checked&&channel.value==='line';
  const manualReady=()=>activeLine()&&externalReady&&!auto.checked&&!handsfree.checked&&!busy;
  return {
@@ -144,7 +155,7 @@ export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,
    finally{busy=false;refresh();}
    return status.textContent||'接続テスト終了';
   },
-  output(){showPanel();if(session||busy)return '通話終了後に出力先を変更してください。';output.click();return '音声出力先の設定を開きました。';},
+  output(){showPanel();return selectOutput();},
   listen(){showPanel();if(!activeLine())return 'LINEとの通話接続後に会話開始を押してください。';if(!manualReady())return '音声経路の準備中、自動連続会話中、または録音・返答中です。手動モードは通話開始前に選択してください。';listen.click();return '相手の発話認識を開始しました。音声通話欄で確認してください。';},
   send(){showPanel();if(!manualReady())return 'LINEの手動通話が待機状態のときに送信できます。';if(!input.value.trim()){input.focus();return '発話欄に文字を入力するか、相手の発話を認識してください。';}send.click();return '発話を送信しました。奈央の返答を待っています。';},
   end(){showPanel();if(!activeLine())return 'LINEの通話セッションは開始されていません。';end.click();return '奈央のLINE通話を終了しました。LINEアプリ側でも通話を終了してください。';},

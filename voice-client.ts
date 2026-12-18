@@ -44,16 +44,57 @@ export async function saveCallVoice(text:string,actor:number,clips:Blob[]){
  }catch(e){console.warn('[DNMS voice] 通話音声保存失敗',e);}
 }
 const outputKey='dnms.voice.output';
-export async function chooseVoiceOutput(){
+type VoiceOutput={deviceId:string;label:string;kind:string};
+async function listVoiceOutputs(){
   if(!navigator.mediaDevices?.enumerateDevices)throw Error('音声デバイス選択非対応');
-  const devices=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audiooutput'&&d.deviceId);
-  const choice=prompt('出力先番号（0:既定）\n'+devices.map((d,i)=>String(i+1)+': '+(d.label||d.deviceId)).join('\n'),'0');
-  if(choice===null)return;
-  const index=Number(choice);
-  if(!Number.isInteger(index)||index<0||index>devices.length)throw Error('無効な出力先');
-  localStorage.setItem(outputKey,index===0?'':devices[index-1].deviceId);
+  return (await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audiooutput'&&d.deviceId);
 }
-export async function hasVoiceOutput(){const id=localStorage.getItem(outputKey);if(!id||!navigator.mediaDevices?.enumerateDevices)return false;try{const devices=await navigator.mediaDevices.enumerateDevices();const audio=new Audio() as HTMLAudioElement & {setSinkId?:(id:string)=>Promise<void>};if(!devices.some(d=>d.kind==='audiooutput'&&d.deviceId===id)||!audio.setSinkId)return false;await audio.setSinkId(id);return true;}catch{return false;}}
+function outputName(device:VoiceOutput,index:number){return device.label||'出力先 '+(index+1)+'（名前非公開）';}
+function describeOutput(id:string,devices:VoiceOutput[]){
+  if(!id)return '既定（0）';
+  const index=devices.findIndex(d=>d.deviceId===id);
+  return index<0?'保存済み（現在の一覧にありません・再選択してください）':outputName(devices[index],index)+'（番号 '+(index+1)+'）';
+}
+export async function savedVoiceOutput(){
+  const id=localStorage.getItem(outputKey)||'';
+  if(!id)return '既定（0）';
+  try{return describeOutput(id,await listVoiceOutputs());}catch{return '保存済み（出力先を確認できません）';}
+}
+async function verifyOutput(id:string){
+  const audio=new Audio() as HTMLAudioElement & {setSinkId?:(id:string)=>Promise<void>};
+  if(!audio.setSinkId)throw Error('出力先指定に非対応のブラウザです');
+  try{await audio.setSinkId(id);}catch(e){
+    const name=e instanceof Error?e.name:'';
+    throw Error(name==='NotAllowedError'||name==='SecurityError'?'選択した出力先へのアクセスが許可されていません。ブラウザのマイク／音声権限を確認してください。':name==='NotFoundError'?'選択した出力先が見つかりません。仮想ケーブルを確認してください。':'選択した出力先を使用できません。Windowsのサウンド設定を確認してください。');
+  }
+}
+export async function chooseVoiceOutput(){
+  const devices=await listVoiceOutputs();
+  const previous=localStorage.getItem(outputKey)||'';
+  const currentIndex=devices.findIndex(d=>d.deviceId===previous);
+  const current=describeOutput(previous,devices);
+  if(!devices.length)throw Error('選択可能な出力先がありません。ブラウザの音声権限とWindowsのサウンド設定を確認してください。');
+  const choice=prompt('現在の出力先: '+current+'\n出力先番号を入力してOK（0: 既定）\n'+devices.map((d,i)=>String(i+1)+': '+outputName(d,i)).join('\n'),previous?(currentIndex>=0?String(currentIndex+1):''):'0');
+  if(choice===null)return '変更なし：'+current;
+  if(!/^\d+$/.test(choice.trim()))throw Error('出力先番号を入力してください（設定は変更していません）');
+  const index=Number(choice);
+  if(!Number.isSafeInteger(index)||index<0||index>devices.length)throw Error('無効な出力先（設定は変更していません）');
+  const id=index===0?'':devices[index-1].deviceId;
+  if(id)await verifyOutput(id);
+  try{
+    localStorage.setItem(outputKey,id);
+    if(localStorage.getItem(outputKey)!==id)throw Error('保存の確認に失敗');
+  }catch{
+    try{localStorage.setItem(outputKey,previous);}catch{}
+    throw Error('出力先の保存に失敗しました。ブラウザのサイトデータ保存設定を確認してください。');
+  }
+  return '保存済み：'+describeOutput(id,devices);
+}
+export async function hasVoiceOutput(){
+  const id=localStorage.getItem(outputKey);
+  if(!id)return false;
+  try{if(!(await listVoiceOutputs()).some(d=>d.deviceId===id))return false;await verifyOutput(id);return true;}catch{return false;}
+}
 let acousticRef:{audio:HTMLAudioElement;levels:number[]}|undefined;
 let acousticMatchUntil=0;
 export function isAcousticEcho(){return Date.now()<acousticMatchUntil;}

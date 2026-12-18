@@ -1,7 +1,7 @@
 export type LineVoiceControls={
  connect:(manual:boolean)=>string;
  check:()=>Promise<string>;
- output:()=>string;
+ output:()=>Promise<string>;
  listen:()=>string;
  send:()=>string;
  end:()=>string;
@@ -28,7 +28,10 @@ export function mountLinePC(host:HTMLElement,voice:LineVoiceControls){
    report('LINEの起動を要求しました。LINE画面で相手を確認して発信・応答してください。');
   }).catch(()=>report('LINEの起動を確認できません。WindowsのスタートメニューからLINEを開いてください。')).finally(()=>{launch.disabled=false;});
  });
- button('LINE音声出力先設定',()=>report(voice.output()));
+ const output=button('LINE音声出力先設定',()=>{
+  if(output.disabled)return;output.disabled=true;report('音声出力先を確認中…');
+  void voice.output().then(report,e=>report(String(e))).finally(()=>{output.disabled=false;});
+ });
  const check=button('LINE接続テスト（発信・録音なし）',()=>{
   if(check.disabled)return;check.disabled=true;report('音声出力・音声合成・相手側入力の接続を確認中…');
   void voice.check().then(report,e=>report(String(e))).finally(()=>{check.disabled=false;});
