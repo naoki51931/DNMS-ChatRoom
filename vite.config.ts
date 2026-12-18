@@ -12,6 +12,7 @@ export default defineConfig({plugins:[{name:'dnms-android-screen',configureServe
  let raw='';for await(const chunk of req){raw+=chunk;if(raw.length>16000)throw Error('Request too large');}
  const d=JSON.parse(raw),text=d.reading||d.text,speed=Number(d.speed??1);
  if(typeof text!=='string'||!text.trim()||text.length>2000||!Number.isFinite(speed)||speed<0.5||speed>2)throw Error('Invalid voice parameters');
+ console.info('[DNMS voice] synthesis request',new Date().toISOString());
  const base='http://127.0.0.1:5000';
  const info=await fetch(base+'/models/info',{signal:AbortSignal.timeout(10000),redirect:'error'});
  if(!info.ok)throw Error('Model list HTTP '+info.status);
@@ -36,8 +37,9 @@ export default defineConfig({plugins:[{name:'dnms-android-screen',configureServe
  if(!fmt||!chunks.length)throw Error('Empty audio');
  const pad=fmt.length%2, dataPad=total%2;const header=Buffer.alloc(28+fmt.length+pad);header.write('RIFF');header.writeUInt32LE(header.length+total+dataPad-8,4);header.write('WAVEfmt ',8);header.writeUInt32LE(fmt.length,16);fmt.copy(header,20);header.write('data',20+fmt.length+pad);header.writeUInt32LE(total,24+fmt.length+pad);
  const bytes=Buffer.concat([header,...chunks,Buffer.alloc(dataPad)]);
+ console.info('[DNMS voice] synthesis OK',bytes.length,'bytes');
  res.setHeader('Content-Type','audio/wav');res.setHeader('Cache-Control','no-store');res.end(bytes);
- }catch(e){res.statusCode=502;res.end(String(e));}
+ }catch(e){console.warn('[DNMS voice] synthesis failed',e instanceof Error?e.name:'Error');res.statusCode=502;res.end(String(e));}
  });
  if(process.env.DNMS_PC_AGENT!=='1')return;
  const voiceToken=randomBytes(32).toString('hex');
@@ -50,14 +52,16 @@ export default defineConfig({plugins:[{name:'dnms-android-screen',configureServe
  const action=(req.url??'').split('?')[0];
  if(!['/listen','/cancel','/external-check'].includes(action))throw Error('Invalid voice action');
  let raw='';for await(const chunk of req){raw+=chunk;if(raw.length>16000)throw Error('Request too large');}
+ console.info('[DNMS voice] bridge request',action,new Date().toISOString());
  if(!bridge){
- const child=spawn(process.env.DNMS_VOICE_PYTHON||'python',[join(process.cwd(),'voice-agent','server.py')],{env:{...process.env,DNMS_VOICE_TOKEN:voiceToken},stdio:'ignore'});
- bridge=child;child.on('error',()=>{if(bridge===child)bridge=undefined;});child.on('exit',()=>{if(bridge===child)bridge=undefined;});
+ const child=spawn(process.env.DNMS_VOICE_PYTHON||'python',[join(process.cwd(),'voice-agent','server.py')],{env:{...process.env,DNMS_VOICE_TOKEN:voiceToken},stdio:['ignore','inherit','ignore']});
+ bridge=child;child.on('error',e=>{console.warn('[DNMS voice] bridge spawn failed',e.name);if(bridge===child)bridge=undefined;});child.on('exit',code=>{console.warn('[DNMS voice] bridge exit',code);if(bridge===child)bridge=undefined;});
  await new Promise(resolve=>setTimeout(resolve,1500));
  }
  const upstream=await fetch('http://127.0.0.1:8765'+action,{method:'POST',headers:{Origin:'http://'+host,Authorization:'Bearer '+voiceToken,'Content-Type':'application/json'},body:raw,signal:AbortSignal.timeout(180000),redirect:'error'});
- res.statusCode=upstream.status;res.setHeader('Content-Type',upstream.headers.get('content-type')||'text/plain');res.setHeader('Cache-Control','no-store');res.end(await upstream.text());
- }catch(e){res.statusCode=502;res.end(String(e));}
+ const body=await upstream.text();console.info('[DNMS voice] bridge response',action,upstream.status);if(action==='/external-check'&&!upstream.ok&&/^Missing settings: DNMS_[A-Z_, ]+$|^Capture endpoint check failed$|^Whisper probe failed$/.test(body))console.warn('[DNMS voice]',body);
+ res.statusCode=upstream.status;res.setHeader('Content-Type',upstream.headers.get('content-type')||'text/plain');res.setHeader('Cache-Control','no-store');res.end(body);
+ }catch(e){console.warn('[DNMS voice] bridge failed',e instanceof Error?e.name:'Error');res.statusCode=502;res.end(String(e));}
  });
 
  server.middlewares.use('/__dnms/browser/read',async(req,res)=>{

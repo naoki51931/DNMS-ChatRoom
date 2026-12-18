@@ -12,8 +12,6 @@ import time
 from tts import synthesize
 from stt_worker import Worker
 import atexit
-from stt_worker import Worker
-import atexit
 
 def serve():
     token=os.environ.get("DNMS_VOICE_TOKEN","")
@@ -23,8 +21,6 @@ def serve():
     worker=Worker()
     atexit.register(worker.close)
     operation=Lock()
-    stt=Worker()
-    atexit.register(stt.close)
     state_lock=Lock()
     cancelled={}
     def run_capture(command,timeout,event):
@@ -57,6 +53,7 @@ def serve():
         def log_message(self,*args):
             pass
         def reply(self,status,data=b"",kind="text/plain"):
+            print(f'[DNMS voice bridge] {self.path} HTTP {status}',flush=True)
             self.send_response(status)
             origin=self.headers.get("Origin")
             if origin in origins:
@@ -98,10 +95,18 @@ def serve():
                     engine=os.environ.get("DNMS_VOICE_ENGINE")
                     model=os.environ.get("DNMS_WHISPER_MODEL")
                     endpoint=os.environ.get("DNMS_CAPTURE_ENDPOINT")
-                    if not engine or not model or not endpoint: raise ValueError("External capture endpoint required")
+                    missing=[name for name,value in (("DNMS_VOICE_ENGINE",engine),("DNMS_WHISPER_MODEL",model),("DNMS_CAPTURE_ENDPOINT",endpoint)) if not value]
+                    if missing:
+                        self.reply(400,("Missing settings: "+", ".join(missing)).encode()); return
                     if data.get("channel") not in {"line","x"}: raise ValueError("Invalid external channel")
-                    subprocess.run([engine,"--check-capture",endpoint],check=True,timeout=10,capture_output=True)
-                    subprocess.run([engine,"--probe-stt",model],check=True,timeout=30,capture_output=True)
+                    try:
+                        subprocess.run([engine,"--check-capture",endpoint],check=True,timeout=10,capture_output=True)
+                    except (OSError,subprocess.SubprocessError):
+                        self.reply(502,b"Capture endpoint check failed"); return
+                    try:
+                        subprocess.run([engine,"--probe-stt",model],check=True,timeout=30,capture_output=True)
+                    except (OSError,subprocess.SubprocessError):
+                        self.reply(502,b"Whisper probe failed"); return
                     self.reply(200,b'{"configured":true}',"application/json")
                     return
                 if self.path=="/health":

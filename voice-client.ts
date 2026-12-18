@@ -1,4 +1,5 @@
 
+import {callLog,callErrorKind} from './voice-call-log.ts';
 // Persistent local audio cache; failures never prevent playback.
 function voiceCache(key:string, value?:Blob):Promise<Blob|undefined>{
  return new Promise(resolve=>{
@@ -136,9 +137,10 @@ export async function speakVoice(text:string, token:string, speed=1, style='Neut
 }
 
 export async function prepareVoice(text:string,token:string,speed:number,style:string,signal:AbortSignal,reading?:string){
+ callLog('音声合成開始',String(text.length)+' 文字');
  const response=await fetch('/__dnms/voice/speak',{method:'POST',headers:{'Content-Type':'application/json','x-dnms-voice':'1'},body:JSON.stringify({text,reading,speed,style}),signal:AbortSignal.any([signal,AbortSignal.timeout(195000)])});
- if(!response.ok)throw Error('音声合成 HTTP '+response.status);
- const blob=await response.blob();signal.throwIfAborted();clipText.set(blob,[text,reading??text]);return blob;
+ callLog('音声合成 HTTP',String(response.status));if(!response.ok)throw Error('音声合成 HTTP '+response.status+': '+(await response.text()).slice(0,300));
+ const blob=await response.blob();signal.throwIfAborted();if(blob.size<=44||!blob.type.includes('audio/'))throw Error('音声合成データが不正');callLog('音声合成成功',String(blob.size)+' bytes');clipText.set(blob,[text,reading??text]);return blob;
 }
 export async function playPreparedVoice(blob:Blob,signal:AbortSignal){
  signal.throwIfAborted();stopVoice();
@@ -148,11 +150,12 @@ export async function playPreparedVoice(blob:Blob,signal:AbortSignal){
  let timer:ReturnType<typeof setTimeout>|undefined;
  try{
   const sink=localStorage.getItem(outputKey);
+  callLog('通話音声出力',sink?'指定デバイス':'既定デバイス');
   if(sink){const routed=audio as HTMLAudioElement & {setSinkId?:(id:string)=>Promise<void>};if(!routed.setSinkId)throw Error('出力先指定非対応');await routed.setSinkId(sink);}
   controller.signal.throwIfAborted();
-  const done=new Promise<boolean>(resolve=>{audio.onended=()=>resolve(true);audio.onerror=audio.onpause=()=>resolve(false);controller.signal.addEventListener('abort',()=>{audio.pause();resolve(false);},{once:true});timer=setTimeout(()=>{controller.abort();resolve(false);},180000);});
-  markVoiceEcho(...(clipText.get(blob)??[]));await setAcousticReference(blob,audio).catch(console.warn);controller.signal.throwIfAborted();await audio.play();if(!await done&&!signal.aborted)console.warn('[DNMS voice] 通話音声クリップ中断',new Date().toISOString(),audio.error);
- }finally{if(acousticRef?.audio===audio)acousticRef=undefined;echoUntil=Date.now()+1500;preparedActive=false;clearTimeout(timer);signal.removeEventListener('abort',abort);audio.pause();URL.revokeObjectURL(url);if(current===audio)current=undefined;if(pending===controller)pending=undefined;}
+  const done=new Promise<boolean>(resolve=>{audio.onended=()=>resolve(true);audio.onerror=audio.onpause=()=>resolve(false);controller.signal.addEventListener('abort',()=>{audio.pause();resolve(false);},{once:true});timer=setTimeout(()=>{resolve(false);audio.pause();},180000);});
+  markVoiceEcho(...(clipText.get(blob)??[]));await setAcousticReference(blob,audio).catch(console.warn);controller.signal.throwIfAborted();await audio.play();callLog('音声再生開始');const complete=await done;if(complete)callLog('音声再生終了');else if(!controller.signal.aborted){callLog('音声再生失敗',audio.error?'MediaError '+audio.error.code:'再生中断・タイムアウト');throw Error('通話音声再生失敗');}else callLog('音声再生停止');
+ }catch(e){callLog('音声出力エラー',callErrorKind(e));throw e;}finally{if(acousticRef?.audio===audio)acousticRef=undefined;echoUntil=Date.now()+1500;preparedActive=false;clearTimeout(timer);signal.removeEventListener('abort',abort);audio.pause();URL.revokeObjectURL(url);if(current===audio)current=undefined;if(pending===controller)pending=undefined;}
 }
 
 
