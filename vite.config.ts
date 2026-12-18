@@ -58,7 +58,7 @@ export default defineConfig({plugins:[{name:'dnms-android-screen',configureServe
  if(req.method!=='POST'||req.headers['x-dnms-voice']!=='1'||!/^(127\.0\.0\.1|localhost):5173$/.test(host)||req.headers.origin!=='http://'+host){res.statusCode=403;res.end();return;}
  try{
  const action=(req.url??'').split('?')[0];
- if(!['/listen','/cancel','/external-check'].includes(action))throw Error('Invalid voice action');
+ if(!['/listen','/cancel','/external-check','/route-start','/route-ping','/route-end','/route-check'].includes(action))throw Error('Invalid voice action');
  let raw='';for await(const chunk of req){raw+=chunk;if(raw.length>16000)throw Error('Request too large');}
  console.info('[DNMS voice] bridge request',action,new Date().toISOString());
  if(!bridge){

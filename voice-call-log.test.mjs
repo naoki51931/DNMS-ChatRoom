@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mountVoiceCall} from './voice-call.ts';
+import {mountVoiceCall as mountRaw} from './voice-call.ts';
 import {callLogText} from './voice-call-log.ts';
 class Elem {
  children=[];style={};value='';textContent='';disabled=false;checked=false;
@@ -11,6 +11,7 @@ class Elem {
  focus(){}
  click(){return this.onclick?.();}
 }
+function mountVoiceCall(host,...args){const controls=mountRaw(host,...args);const label=host.panel.children.find(e=>e?.children?.some(x=>typeof x==='string'&&x.includes('VB-CABLE 1本')));label.children[0].checked=false;return controls;}
 const events=new Map();
 globalThis.window={addEventListener:(name,fn)=>events.set(name,fn)};
 globalThis.document={createElement:()=>new Elem(),createTextNode:text=>text,addEventListener(){}};
@@ -151,4 +152,26 @@ test('LINE connection test checks synthesis and input without opening a call or 
  assert.match(callLogText(),/音声認識エラー詳細.*DNMS_CAPTURE_OPEN_FAILED/);
  assert.equal(captures,1);assert.match(controls.connect(true),/音声経路を準備中/);
  }finally{host.panel.children.find(e=>e?.textContent==='通話終了')?.click();globalThis.fetch=original;}
+ });
+
+ test('one cable X call starts route before greeting, passes lease to STT, restores on end',async()=>{
+ const prevFetch=globalThis.fetch,prevConfirm=globalThis.confirm,prevNav=globalThis.navigator;
+ globalThis.confirm=()=>true;
+ Object.defineProperty(globalThis,'navigator',{configurable:true,value:{mediaDevices:{enumerateDevices:async()=>[{kind:'audiooutput',deviceId:'cable',label:'CABLE Input (VB-Audio Virtual Cable)'}]}}});
+ const requests=[];globalThis.fetch=async(url,opt)=>{
+  requests.push({url,body:JSON.parse(opt?.body||'{}')});
+  if(url.endsWith('/speak'))return new Response(new Uint8Array(100),{headers:{'Content-Type':'audio/wav'}});
+  if(url.endsWith('/listen'))return Response.json({text:''});
+  return Response.json({ok:true});
+ };
+ const host=new Elem();mountRaw(host,async()=>{});
+ try{
+  events.get('dnms-x-call-connected')();
+  for(let i=0;i<100&&!requests.some(r=>r.url.endsWith('/listen'));i++)await new Promise(r=>setTimeout(r,5));
+  const start=requests.find(r=>r.url.endsWith('/route-start')),listen=requests.find(r=>r.url.endsWith('/listen'));
+  assert.ok(start);assert.ok(listen);assert.equal(start.body.channel,'x');assert.equal(listen.body.route_id,start.body.route_id);
+  assert.ok(requests.indexOf(start)<requests.findIndex(r=>r.url.endsWith('/speak')));
+  host.panel.children.find(e=>e?.textContent==='通話終了').click();
+  assert.equal(requests.find(r=>r.url.endsWith('/route-end')).body.route_id,start.body.route_id);
+ }finally{host.panel.children.find(e=>e?.textContent==='通話終了')?.click();globalThis.fetch=prevFetch;globalThis.confirm=prevConfirm;Object.defineProperty(globalThis,'navigator',{configurable:true,value:prevNav});}
  });

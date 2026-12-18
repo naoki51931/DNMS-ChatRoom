@@ -86,10 +86,13 @@ def setup():
     os.replace(tmp,CONFIG)
     print("DNMS Python STT setup OK. ChatRoomを再起動してください。")
 
-def record(path,seconds,endpoint,detect):
+def record(path,seconds,endpoint,detect,loopback=False):
     import sounddevice as sd
     import numpy as np
-    stream,rate=open_input(sd,endpoint)
+    if loopback:
+        from speaker_loopback import open_loopback
+        stream,rate=open_loopback(endpoint)
+    else: stream,rate=open_input(sd,endpoint)
     frames=max(1,round(rate*.03))
     blocks=collections.deque(maxlen=9)
     collected=[]
@@ -155,10 +158,10 @@ def main(args):
         resolve_device(sd,args[1]);return
     if len(args)==2 and args[0]=="--probe-stt": load_model(args[1]);return
     if len(args)==2 and args[0]=="--stt-worker": worker(args[1]);return
-    if len(args)==4 and args[0] in ("--record-pcm","--record-utterance"):
+    if len(args)==4 and args[0] in ("--record-pcm","--record-utterance","--record-loopback"):
         seconds=int(args[2])
         if not 1<=seconds<=10: raise ValueError("Invalid capture duration")
-        record(args[1],seconds,args[3],args[0]=="--record-utterance");return
+        record(args[1],seconds,args[3],args[0]!="--record-pcm",args[0]=="--record-loopback");return
     raise ValueError("Invalid command")
 
 if __name__=="__main__":

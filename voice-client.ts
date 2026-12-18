@@ -68,6 +68,16 @@ async function verifyOutput(id:string){
     throw Error(name==='NotAllowedError'||name==='SecurityError'?'選択した出力先へのアクセスが許可されていません。ブラウザのマイク／音声権限を確認してください。':name==='NotFoundError'?'選択した出力先が見つかりません。仮想ケーブルを確認してください。':'選択した出力先を使用できません。Windowsのサウンド設定を確認してください。');
   }
 }
+let temporaryOutput:{id:string;signal:AbortSignal}|undefined;
+export async function checkCableOutput(){
+ const matches=(await listVoiceOutputs()).filter(d=>!['default','communications'].includes(d.deviceId)&&/cable input/i.test(d.label)&&/vb.audio/i.test(d.label));
+ if(matches.length!==1)throw Error('CABLE Inputを確認できません。ブラウザのマイク許可・Windowsの音声設定を確認してください。');
+ await verifyOutput(matches[0].deviceId);return matches[0].deviceId;
+}
+export async function useCableOutput(signal:AbortSignal){
+ const id=await checkCableOutput();signal.throwIfAborted();const chosen={id,signal};temporaryOutput=chosen;
+ signal.addEventListener('abort',()=>{if(temporaryOutput===chosen)temporaryOutput=undefined;},{once:true});
+}
 export async function chooseVoiceOutput(){
   const devices=await listVoiceOutputs();
   const previous=localStorage.getItem(outputKey)||'';
@@ -175,7 +185,7 @@ function playbackError(result:PlaybackResult,audio:HTMLAudioElement){
  return result==='error'?'MediaError '+(audio.error?.code??'unknown'):result==='timeout'?'再生タイムアウト':result==='paused'?'途中で一時停止':'再生中断';
 }
 export async function speakVoice(text:string, token:string, speed=1, style='Neutral', reading?:string, actor?:number) {
-  if(preparedActive)throw Error('通話音声の再生中です。通話終了後に再生してください');
+  if(preparedActive||temporaryOutput)throw Error('通話音声の再生中です。通話終了後に再生してください');
   stopVoice();
   const controller=new AbortController(); pending=controller;
   const timer=setTimeout(()=>controller.abort(),195000);
@@ -220,7 +230,7 @@ export async function playPreparedVoice(blob:Blob,signal:AbortSignal){
  const abort=()=>controller.abort();signal.addEventListener('abort',abort,{once:true});
  let watch:ReturnType<typeof watchPlayback>|undefined;
  try{
-  const sink=localStorage.getItem(outputKey);
+  const sink=temporaryOutput?.id??localStorage.getItem(outputKey);
   callLog('通話音声出力',sink?'指定デバイス':'既定デバイス');
   if(sink){const routed=audio as HTMLAudioElement & {setSinkId?:(id:string)=>Promise<void>};if(!routed.setSinkId)throw Error('出力先指定非対応');await routed.setSinkId(sink);}
   controller.signal.throwIfAborted();

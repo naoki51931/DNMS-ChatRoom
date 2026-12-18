@@ -13,6 +13,11 @@ import time
 from tts import synthesize
 from stt_worker import Worker
 from python_stt import read_config
+from audio_route import Lease
+
+def probe_route():
+    r=subprocess.run([sys.executable,str(Path(__file__).with_name("audio_route.py")),"--probe"],capture_output=True,text=True,timeout=15)
+    if r.returncode:raise RuntimeError(r.stdout.strip() or "DNMS_ROUTE_SETUP_FAILED")
 import atexit
 
 def stt_config():
@@ -34,6 +39,8 @@ def serve():
     origins={"http://127.0.0.1:5173","http://localhost:5173"}
     worker=Worker()
     atexit.register(worker.close)
+    route=Lease()
+    atexit.register(route.end)
     operation=Lock()
     state_lock=Lock()
     cancelled={}
@@ -92,8 +99,30 @@ def serve():
             self.send_header("Access-Control-Allow-Headers","Content-Type, Authorization")
             self.end_headers()
         def do_POST(self):
-            if self.path not in {"/speak","/listen","/health","/external-check","/cancel"} or self.headers.get("Origin") not in origins or not hmac.compare_digest(self.headers.get("Authorization",""),"Bearer "+token):
+            if self.path not in {"/speak","/listen","/health","/external-check","/cancel","/route-start","/route-ping","/route-end","/route-check"} or self.headers.get("Origin") not in origins or not hmac.compare_digest(self.headers.get("Authorization",""),"Bearer "+token):
                 self.reply(403); return
+            if self.path.startswith("/route-"):
+                try:
+                    n=int(self.headers.get("Content-Length","0"))
+                    if not 0<n<=1024:raise ValueError()
+                    data=json.loads(self.rfile.read(n));key=data.get("route_id")
+                    if self.path=="/route-check":
+                        if not read_config():raise RuntimeError("DNMS_ROUTE_WHISPER_REQUIRED")
+                        probe_route()
+                    else:
+                        if not isinstance(key,str) or not re.fullmatch(r"[a-f0-9-]{36}",key):raise ValueError()
+                        if self.path=="/route-start":
+                            if not read_config():raise RuntimeError("DNMS_ROUTE_WHISPER_REQUIRED")
+                            if data.get("channel") not in {"line","x"}:raise ValueError()
+                            probe_route();route.start(key)
+                        elif self.path=="/route-ping":route.ping(key)
+                        elif not route.end(key):raise RuntimeError("DNMS_ROUTE_RESTORE_FAILED")
+                    self.reply(200,b'{"ok":true}',"application/json")
+                except (ValueError,KeyError,TypeError):self.reply(400,b"Invalid request")
+                except Exception as exc:
+                    codes={"DNMS_ROUTE_CABLE_MISSING","DNMS_ROUTE_SPEAKER_REQUIRED","DNMS_ROUTE_RECOVERY_REQUIRED","DNMS_ROUTE_SWITCH_FAILED","DNMS_ROUTE_RESTORE_FAILED","DNMS_ROUTE_BUSY","DNMS_ROUTE_EXPIRED","DNMS_ROUTE_WHISPER_REQUIRED"}
+                    self.reply(502,(str(exc) if str(exc) in codes else "DNMS_ROUTE_SETUP_FAILED").encode())
+                return
             if self.path=="/cancel":
                 try:
                     n=int(self.headers.get('Content-Length','0'))
@@ -112,11 +141,16 @@ def serve():
                 data=json.loads(self.rfile.read(n))
                 if self.path=="/external-check":
                     engine,model,endpoint,missing=stt_config()
+                    if data.get("route_id"):
+                        config=read_config()
+                        if not config:raise RuntimeError("Missing Python Whisper")
+                        model,_=config;engine=[sys.executable,str(Path(__file__).with_name("python_stt.py"))]
+                        route.ping(data["route_id"]);missing=[]
                     if missing:
                         self.reply(400,("Missing settings: "+", ".join(missing)).encode()); return
                     if data.get("channel") not in {"line","x"}: raise ValueError("Invalid external channel")
                     try:
-                        subprocess.run([*engine,"--check-capture",endpoint],check=True,timeout=10,capture_output=True)
+                        if not data.get("route_id"):subprocess.run([*engine,"--check-capture",endpoint],check=True,timeout=10,capture_output=True)
                     except (OSError,subprocess.SubprocessError):
                         self.reply(502,b"Capture endpoint check failed"); return
                     try:
@@ -137,11 +171,17 @@ def serve():
                     event=event_for(key)
                     if event.is_set(): raise InterruptedError()
                     engine,model,endpoint,missing=stt_config()
+                    routed=data.get("external") is True and data.get("route_id")
+                    if routed:
+                        config=read_config()
+                        if not config:raise RuntimeError("DNMS_CAPTURE_FAILED")
+                        model,_=config;engine=[sys.executable,str(Path(__file__).with_name("python_stt.py"))]
+                        endpoint=route.ping(data["route_id"])
                     if not engine or not model: raise RuntimeError("Missing engine/model")
                     with tempfile.TemporaryDirectory() as folder:
                         pcm=str(Path(folder)/"capture.pcm")
                         detect=data.get("endpoint_detection") is True
-                        command=[*engine,"--record-utterance" if detect else "--record-pcm",pcm,"10" if detect else "5"]
+                        command=[*engine,"--record-loopback" if routed else ("--record-utterance" if detect else "--record-pcm"),pcm,"10" if detect else "5"]
                         if data.get("external") is True and (not endpoint or data.get("channel") not in {"line","x"}): raise ValueError("External capture endpoint required")
                         if endpoint: command.append(endpoint)
                         run_capture(command,17,event)
