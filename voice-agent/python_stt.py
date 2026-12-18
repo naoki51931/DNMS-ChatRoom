@@ -89,6 +89,8 @@ def setup():
 def record(path,seconds,endpoint,detect,loopback=False):
     import sounddevice as sd
     import numpy as np
+    pc_test=endpoint=="DNMS_PC_MIC" and not loopback
+    peak=0.0
     if loopback:
         from speaker_loopback import open_loopback
         stream,rate=open_loopback(endpoint)
@@ -114,6 +116,9 @@ def record(path,seconds,endpoint,detect,loopback=False):
             consecutive_overflows=consecutive_overflows+1 if overflow else 0
             if consecutive_overflows>=5: raise RuntimeError("DNMS_CAPTURE_OVERFLOW")
             mono=data.mean(axis=1)
+            if pc_test:
+                peak=max(peak,float(np.sqrt(np.mean(mono*mono))))
+                mono=np.clip(mono*4,-1,1)
             if not detect:
                 collected.append(mono);continue
             loud=float(np.sqrt(np.mean(mono*mono)))>=.008
@@ -128,6 +133,7 @@ def record(path,seconds,endpoint,detect,loopback=False):
             if quiet>=20: break
     finally:
         stream.close()
+    if pc_test: print(f"[DNMS PC mic] peak RMS={peak:.5f}, gain=4",flush=True,file=sys.stderr)
     if not collected:
         Path(path).write_bytes(b"");return
     samples=np.concatenate(collected)
