@@ -103,7 +103,7 @@ def record(path,seconds,endpoint,detect,loopback=False):
             print("[DNMS PC mic] "+options[0]["name"],file=sys.stderr)
         stream,rate=open_input(sd,endpoint)
     frames=max(1,round(rate*.03))
-    blocks=collections.deque(maxlen=9)
+    blocks=collections.deque(maxlen=16)
     collected=[]
     started=False
     quiet=0
@@ -118,10 +118,10 @@ def record(path,seconds,endpoint,detect,loopback=False):
             mono=data.mean(axis=1)
             if pc_test:
                 peak=max(peak,float(np.sqrt(np.mean(mono*mono))))
-                mono=np.clip(mono*4,-1,1)
+                mono=np.clip(mono*6,-1,1)
             if not detect:
                 collected.append(mono);continue
-            loud=float(np.sqrt(np.mean(mono*mono)))>=.008
+            loud=float(np.sqrt(np.mean(mono*mono)))>=(.006 if pc_test else .008)
             if not started:
                 blocks.append(mono)
                 if loud:
@@ -130,7 +130,7 @@ def record(path,seconds,endpoint,detect,loopback=False):
                 continue
             collected.append(mono)
             quiet=0 if loud else quiet+1
-            if quiet>=20: break
+            if quiet>=(30 if pc_test else 24): break
     finally:
         stream.close()
     if pc_test: print(f"[DNMS PC mic] peak RMS={peak:.5f}, gain=4",flush=True,file=sys.stderr)
@@ -157,7 +157,7 @@ def worker(path):
     for line in sys.stdin.buffer:
         try:
             pcm=np.fromfile(line.decode("utf-8").rstrip("\r\n"),dtype="<i2").astype("float32")/32768
-            segments,_=model.transcribe(pcm,language="ja",beam_size=1,condition_on_previous_text=False,vad_filter=True)
+            segments,_=model.transcribe(pcm,language="ja",beam_size=3,condition_on_previous_text=False,vad_filter=True,vad_parameters={"threshold":0.35,"min_speech_duration_ms":100,"min_silence_duration_ms":350,"speech_pad_ms":400})
             result="".join(seg.text for seg in segments).strip().encode("utf-8")
             if len(result)>65536: raise ValueError("STT result too large")
             out.write(b"OK "+str(len(result)).encode()+b"\n"+result);out.flush()
