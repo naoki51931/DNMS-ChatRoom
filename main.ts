@@ -126,7 +126,7 @@ function storeCallLine(group:PrivateGroup|undefined,from:number,to:number,text:s
 }
 if(location.protocol==='http:'&&['localhost','127.0.0.1'].includes(location.hostname)){
  const voiceControls=mountVoiceCall(el('form'),async(text,token,signal,rememberCall,source)=>{
- const testReply=async()=>{const message='音声通話のテストです。聞こえていますか？　OpenRouterのクレジットがなくなりました。管理者に確認してください。';const clip=await prepareVoice(message,token,1,'Neutral',signal,message);await playPreparedVoice(clip,signal);};
+ const testReply=async()=>{const message='音声通話のテストです。聞こえていますか？　オープンルーターのクレジットがなくなりました。管理者に確認してください。';const clip=await prepareVoice(message,token,1,'Neutral',signal,message);await playPreparedVoice(clip,signal);};
  const group=activeGroup;
  const members=Array.from(new Set(group?.members??(selected?[selected]:[]))).filter(id=>!!actors[id-1]).slice(0,24);
  const ids=groupVoiceOrder(members,text,name,voiceGroupOffset);
