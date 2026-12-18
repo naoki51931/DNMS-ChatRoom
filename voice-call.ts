@@ -114,7 +114,7 @@ export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,
  const Ctor=w.SpeechRecognition??w.webkitSpeechRecognition;
  if(!Ctor){status.textContent='ブラウザ音声認識非対応';return;}
  if(!confirm('PCマイクを使用します。音声認識はブラウザ提供元のサービスに送信される場合があります。開始しますか？'))return;
- external.checked=false;testMode=true;session=new AbortController();const s=session;refresh();warmThinking(s);if(pushMode.checked){status.textContent='プッシュ通話：ボタンを押して話す';return;}void monitorAcousticEcho(s.signal).catch(e=>console.warn('[DNMS voice] 音響照合非対応',e));
+ external.checked=false;pushMode.checked=true;auto.checked=false;handsfree.checked=false;testMode=true;session=new AbortController();const s=session;refresh();warmThinking(s);if(pushMode.checked){status.textContent='プッシュ通話：ボタンを押して話す';return;}void monitorAcousticEcho(s.signal).catch(e=>console.warn('[DNMS voice] 音響照合非対応',e));
  const next=()=>{
  if(!testMode||session!==s||s.signal.aborted)return;
  const r=new Ctor();testRec=r;r.lang='ja-JP';r.continuous=true;r.interimResults=true;
