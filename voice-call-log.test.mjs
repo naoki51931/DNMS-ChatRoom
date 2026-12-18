@@ -21,7 +21,7 @@ let actions=[];
 globalThis.Audio=class {
  constructor(url){this.src=url;}
  async setSinkId(){actions.push('route');}
- async play(){actions.push('play');setTimeout(()=>this.onended?.(),0);}
+ async play(){actions.push('play');setTimeout(()=>{this.paused=true;this.ended=true;this.onpause?.();this.onended?.();},0);}
  pause(){}
 };
 globalThis.AudioContext=class {

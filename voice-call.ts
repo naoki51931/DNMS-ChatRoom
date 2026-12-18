@@ -46,7 +46,7 @@ export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,
   // Confirm the configured route by playing a greeting even before STT setup.
   status.textContent='奈央の挨拶を再生中';callLog('挨拶の音声合成開始');
   const greeting='もしもし、AIの奈央だよ。聞こえる？';const clip=await prepareVoice(greeting,token,1,'Neutral',s.signal,greeting);
-  const greetingPlayed=await playPreparedVoice(clip,s.signal);s.signal.throwIfAborted();if(greetingPlayed&&consent.checked)recordGreeting?.(greeting,clip,source());callLog('挨拶再生完了');
+  const greetingPlayed=await playPreparedVoice(clip,s.signal);s.signal.throwIfAborted();if(!greetingPlayed)throw Error('挨拶の再生が停止されました');if(consent.checked)recordGreeting?.(greeting,clip,source());callLog('挨拶再生完了');
   status.textContent='相手の音声入力を確認中';callLog('外部音声認識の検査開始');
   const res=await fetch('/__dnms/voice/control/external-check',{method:'POST',headers:{'Content-Type':'application/json','x-dnms-voice':'1'},body:JSON.stringify({channel:channel.value}),signal:s.signal});
   callLog('外部音声認識の検査 HTTP',String(res.status));

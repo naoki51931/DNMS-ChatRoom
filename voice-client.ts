@@ -96,44 +96,74 @@ export function stopVoice() {
 }
 let preparedActive=false;
 export function isCallVoicePlaying(){return preparedActive;}
+type PlaybackResult='ended'|'paused'|'error'|'aborted'|'timeout';
+function playbackPosition(audio:HTMLAudioElement){
+ const seconds=(n:number)=>Number.isFinite(n)?n.toFixed(3):'?';
+ return 'position='+seconds(audio.currentTime)+'s / duration='+seconds(audio.duration)+'s / ended='+String(audio.ended===true);
+}
+// HTML media fires pause before ended at the natural end of playback.
+// Do not revoke the blob or classify that pause as an interrupted clip.
+function watchPlayback(audio:HTMLAudioElement,signal:AbortSignal,timeout=180000){
+ let settled=false,resolveResult!:(result:PlaybackResult)=>void;
+ let pauseTimer:ReturnType<typeof setTimeout>|undefined,deadline:ReturnType<typeof setTimeout>|undefined;
+ const finished=new Promise<PlaybackResult>(resolve=>{resolveResult=resolve;});
+ const dispose=()=>{clearTimeout(pauseTimer);clearTimeout(deadline);signal.removeEventListener('abort',abort);audio.onended=null;audio.onpause=null;audio.onerror=null;};
+ const finish=(result:PlaybackResult)=>{if(settled)return;settled=true;dispose();resolveResult(result);};
+ const abort=()=>{finish('aborted');audio.pause();};
+ audio.onended=()=>finish(signal.aborted?'aborted':'ended');
+ audio.onerror=()=>finish(signal.aborted?'aborted':'error');
+ audio.onpause=()=>{
+  if(signal.aborted){finish('aborted');return;}
+  if(audio.error){finish('error');return;}
+  if(audio.ended){finish('ended');return;}
+  // A browser may deliver the ended flag/event just after pause.
+  // Allow it to arrive, but never accept a genuine mid-clip pause as successful.
+  clearTimeout(pauseTimer);pauseTimer=setTimeout(()=>{
+   if(signal.aborted)finish('aborted');
+   else if(audio.error)finish('error');
+   else if(audio.ended)finish('ended');
+   else if(audio.paused!==false)finish('paused');
+  },75);
+ };
+ signal.addEventListener('abort',abort,{once:true});
+ deadline=setTimeout(()=>{finish('timeout');audio.pause();},timeout);
+ if(signal.aborted)abort();
+ return {finished,dispose};
+}
+function playbackError(result:PlaybackResult,audio:HTMLAudioElement){
+ return result==='error'?'MediaError '+(audio.error?.code??'unknown'):result==='timeout'?'再生タイムアウト':result==='paused'?'途中で一時停止':'再生中断';
+}
 export async function speakVoice(text:string, token:string, speed=1, style='Neutral', reading?:string, actor?:number) {
   if(preparedActive)throw Error('通話音声の再生中です。通話終了後に再生してください');
   stopVoice();
   const controller=new AbortController(); pending=controller;
-  let playbackTimer:ReturnType<typeof setTimeout>|undefined;
   const timer=setTimeout(()=>controller.abort(),195000);
-  let url:string|undefined;
+  let url:string|undefined,audio:HTMLAudioElement|undefined,watch:ReturnType<typeof watchPlayback>|undefined;
   try {
     const key=JSON.stringify(['nao-v1',text,reading??text,speed,style]);
     let blob=actor===undefined?undefined:await voiceCache(JSON.stringify(['call-nao-v1',actor,text]));
     blob??=await voiceCache(key);
     if(!blob){
-    const response=await fetch('/__dnms/voice/speak',{method:'POST',headers:{'Content-Type':'application/json','x-dnms-voice':'1'},body:JSON.stringify({text,reading,speed,style}),signal:controller.signal});
-    if(!response.ok)throw Error('音声合成 HTTP '+response.status+': '+(await response.text()).slice(0,300));
-    blob=await response.blob();
-
+      const response=await fetch('/__dnms/voice/speak',{method:'POST',headers:{'Content-Type':'application/json','x-dnms-voice':'1'},body:JSON.stringify({text,reading,speed,style}),signal:controller.signal});
+      if(!response.ok)throw Error('音声合成 HTTP '+response.status+': '+(await response.text()).slice(0,300));
+      blob=await response.blob();
       if(blob.size>44&&blob.type.includes('audio/'))await voiceCache(key,blob);
     }
     if(controller.signal.aborted)return;
-    url=URL.createObjectURL(blob);
-    const audio=new Audio(url); current=audio;
-    const cleanup=()=>{URL.revokeObjectURL(audio.src);if(current===audio)current=undefined;};
-    audio.addEventListener('ended',cleanup,{once:true});
-    audio.addEventListener('pause',cleanup,{once:true});
-    audio.addEventListener('error',cleanup,{once:true});
+    url=URL.createObjectURL(blob);audio=new Audio(url);current=audio;
     const sink=localStorage.getItem(outputKey);
     if(sink){
       const routed=audio as HTMLAudioElement & {setSinkId?:(id:string)=>Promise<void>};
       if(!routed.setSinkId)throw Error('出力先指定非対応');
       await routed.setSinkId(sink);
     }
-    if(controller.signal.aborted||current!==audio){cleanup();return;}
-    const finished=new Promise<boolean>(resolve=>{audio.addEventListener('ended',()=>resolve(true),{once:true});audio.addEventListener('pause',()=>resolve(false),{once:true});audio.addEventListener('error',()=>resolve(false),{once:true});controller.signal.addEventListener('abort',()=>{audio.pause();resolve(false);},{once:true});playbackTimer=setTimeout(()=>{resolve(false);audio.pause();},180000);});
-    await audio.play();
-    clearTimeout(timer);
-    if(!await finished&&!controller.signal.aborted)throw Error('音声再生中断・タイムアウト');
-  }catch(e){if(url){URL.revokeObjectURL(url);if(current?.src===url){current.pause();current=undefined;}}if(!controller.signal.aborted)throw e; if(pending===controller)throw Error('音声合成タイムアウトまたは停止');}
-  finally{clearTimeout(timer);clearTimeout(playbackTimer);if(pending===controller)pending=undefined;}
+    if(controller.signal.aborted||current!==audio)return;
+    watch=watchPlayback(audio,controller.signal);
+    await audio.play();clearTimeout(timer);
+    const result=await watch.finished;
+    if(result!=='ended'&&!controller.signal.aborted)throw Error(playbackError(result,audio)+' | '+playbackPosition(audio));
+  }catch(e){if(!controller.signal.aborted)throw e; if(pending===controller)throw Error('音声合成タイムアウトまたは停止');}
+  finally{clearTimeout(timer);watch?.dispose();audio?.pause();if(url)URL.revokeObjectURL(url);if(current===audio)current=undefined;if(pending===controller)pending=undefined;}
 }
 
 export async function prepareVoice(text:string,token:string,speed:number,style:string,signal:AbortSignal,reading?:string){
@@ -147,15 +177,21 @@ export async function playPreparedVoice(blob:Blob,signal:AbortSignal){
  const controller=new AbortController();pending=controller;
  const url=URL.createObjectURL(blob),audio=new Audio(url);current=audio;preparedActive=true;
  const abort=()=>controller.abort();signal.addEventListener('abort',abort,{once:true});
- let timer:ReturnType<typeof setTimeout>|undefined;
+ let watch:ReturnType<typeof watchPlayback>|undefined;
  try{
   const sink=localStorage.getItem(outputKey);
   callLog('通話音声出力',sink?'指定デバイス':'既定デバイス');
   if(sink){const routed=audio as HTMLAudioElement & {setSinkId?:(id:string)=>Promise<void>};if(!routed.setSinkId)throw Error('出力先指定非対応');await routed.setSinkId(sink);}
   controller.signal.throwIfAborted();
-  const done=new Promise<boolean>(resolve=>{audio.onended=()=>resolve(true);audio.onerror=audio.onpause=()=>resolve(false);controller.signal.addEventListener('abort',()=>{audio.pause();resolve(false);},{once:true});timer=setTimeout(()=>{resolve(false);audio.pause();},180000);});
-  markVoiceEcho(...(clipText.get(blob)??[]));await setAcousticReference(blob,audio).catch(console.warn);controller.signal.throwIfAborted();await audio.play();callLog('音声再生開始');const complete=await done;if(complete)callLog('音声再生終了');else if(!controller.signal.aborted){callLog('音声再生失敗',audio.error?'MediaError '+audio.error.code:'再生中断・タイムアウト');throw Error('通話音声再生失敗');}else callLog('音声再生停止');return complete;
- }catch(e){callLog('音声出力エラー',callErrorKind(e));throw e;}finally{if(acousticRef?.audio===audio)acousticRef=undefined;echoUntil=Date.now()+1500;preparedActive=false;clearTimeout(timer);signal.removeEventListener('abort',abort);audio.pause();URL.revokeObjectURL(url);if(current===audio)current=undefined;if(pending===controller)pending=undefined;}
+  markVoiceEcho(...(clipText.get(blob)??[]));await setAcousticReference(blob,audio).catch(console.warn);controller.signal.throwIfAborted();
+  watch=watchPlayback(audio,controller.signal);
+  await audio.play();callLog('音声再生開始',playbackPosition(audio));
+  const result=await watch.finished;
+  if(result==='ended')callLog('音声再生終了',playbackPosition(audio));
+  else if(!controller.signal.aborted){const reason=playbackError(result,audio)+' | '+playbackPosition(audio);callLog('音声再生失敗',reason);throw Error('通話音声再生失敗: '+reason);}
+  else callLog('音声再生停止',playbackPosition(audio));
+  return result==='ended';
+ }catch(e){callLog('音声出力エラー',callErrorKind(e));throw e;}finally{if(acousticRef?.audio===audio)acousticRef=undefined;echoUntil=Date.now()+1500;preparedActive=false;watch?.dispose();signal.removeEventListener('abort',abort);audio.pause();URL.revokeObjectURL(url);if(current===audio)current=undefined;if(pending===controller)pending=undefined;}
 }
 
 
