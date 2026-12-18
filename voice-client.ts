@@ -69,13 +69,45 @@ async function verifyOutput(id:string){
   }
 }
 let temporaryOutput:{id:string;signal:AbortSignal}|undefined;
-export async function checkCableOutput(){
- const matches=(await listVoiceOutputs()).filter(d=>!['default','communications'].includes(d.deviceId)&&/cable input/i.test(d.label)&&/vb.audio/i.test(d.label));
- if(matches.length!==1)throw Error('CABLE Inputを確認できません。ブラウザのマイク許可・Windowsの音声設定を確認してください。');
- await verifyOutput(matches[0].deviceId);return matches[0].deviceId;
+function cableCandidates(list:VoiceOutput[]){
+ return list.filter(d=>!['default','communications'].includes(d.deviceId)&&/^\s*CABLE\s+Input(?:\s*\(|\s*$)/i.test(d.label));
+}
+function cableError(code:string,message:string):never{
+ callLog('CABLE Input 検査失敗',code);
+ throw Error(code+'：'+message);
+}
+export async function checkCableOutput(requestLabels=false,signal?:AbortSignal){
+ callLog('CABLE Input 検査開始');
+ let stream:MediaStream|undefined;
+ try{
+  let list:VoiceOutput[]=[];
+  try{list=await listVoiceOutputs();}catch{cableError('DNMS_CABLE_ENUM_FAILED','ブラウザの音声デバイス一覧を取得できません。');}
+  signal?.throwIfAborted();
+  let matches=cableCandidates(list);
+  // Chrome can hide device names until microphone access is granted. Only request
+  // access following the user's explicit call-start permission, then discard stream.
+  if(!matches.length&&requestLabels&&(!list.length||list.some(d=>!d.label))){
+   if(!navigator.mediaDevices?.getUserMedia)cableError('DNMS_CABLE_PERMISSION_REQUIRED','マイク権限を許可してから再試行してください。');
+   callLog('出力デバイス名の取得','マイク権限確認・会話の録音なし');
+   try{stream=await navigator.mediaDevices.getUserMedia({audio:true});}
+   catch{cableError('DNMS_CABLE_PERMISSION_REQUIRED','ChromeでChatRoomのマイク使用を許可してください。');}
+   signal?.throwIfAborted();
+   try{list=await listVoiceOutputs();}catch{cableError('DNMS_CABLE_ENUM_FAILED','音声デバイス一覧を取得できません。');}
+   matches=cableCandidates(list);
+  }
+  callLog('CABLE Input 検査結果','出力 '+list.length+' 件 / 名前あり '+list.filter(d=>d.label).length+' 件 / ケーブル候補 '+matches.length+' 件');
+  if(!matches.length)cableError(!list.length||list.some(d=>!d.label)?'DNMS_CABLE_PERMISSION_REQUIRED':'DNMS_CABLE_NOT_FOUND','CABLE Inputが見つかりません。ブラウザのマイク許可・Windowsの再生デバイスを確認してください。');
+  const saved=localStorage.getItem(outputKey);
+  const chosen=matches.length===1?matches[0]:matches.find(d=>d.deviceId===saved);
+  if(!chosen)cableError('DNMS_CABLE_AMBIGUOUS','CABLE Inputが複数あります。音声出力先設定から使用するCABLE Inputを選択してください。');
+  signal?.throwIfAborted();
+  try{await verifyOutput(chosen.deviceId);}catch(e){cableError('DNMS_CABLE_SINK_FAILED',e instanceof Error?e.message:'選択した出力先を使用できません。');}
+  callLog('CABLE Input 検査成功');
+  return chosen.deviceId;
+ }finally{stream?.getTracks().forEach(track=>track.stop());}
 }
 export async function useCableOutput(signal:AbortSignal){
- const id=await checkCableOutput();signal.throwIfAborted();const chosen={id,signal};temporaryOutput=chosen;
+ const id=await checkCableOutput(true,signal);signal.throwIfAborted();const chosen={id,signal};temporaryOutput=chosen;
  signal.addEventListener('abort',()=>{if(temporaryOutput===chosen)temporaryOutput=undefined;},{once:true});
 }
 export async function chooseVoiceOutput(){
