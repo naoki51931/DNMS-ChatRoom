@@ -6,6 +6,7 @@ import {createVoiceQueue} from './voice-queue';
 import {mountMobileVoice} from './mobile-voice.ts';
 import {callMessageLabel,completedSpeech,type CallSource,type CallEntryMeta} from './voice-transcript.ts';
 import {mountVoiceCall} from './voice-call.ts';
+import {mountLinePC} from './line-pc.ts';
 import {mountXOutgoing} from './x-call-outgoing';
 import {parseXCallCommand} from './x-call-extension/target.js';
 import {loadVoice,resolveVoice,editVoice} from './voice-profile.ts';
@@ -123,7 +124,8 @@ function storeCallLine(group:PrivateGroup|undefined,from:number,to:number,text:s
   group.messages.push(entry);group.messages=group.messages.slice(-500);saveGroups();render();
  }else{post(from,to,text,source);save();render();}
 }
-if(location.protocol==='http:'&&['localhost','127.0.0.1'].includes(location.hostname))mountVoiceCall(el('form'),async(text,token,signal,rememberCall,source)=>{
+if(location.protocol==='http:'&&['localhost','127.0.0.1'].includes(location.hostname)){
+ const voiceControls=mountVoiceCall(el('form'),async(text,token,signal,rememberCall,source)=>{
  const group=activeGroup;
  const members=Array.from(new Set(group?.members??(selected?[selected]:[]))).filter(id=>!!actors[id-1]).slice(0,24);
  const ids=groupVoiceOrder(members,text,name,voiceGroupOffset);
@@ -165,6 +167,8 @@ if(location.protocol==='http:'&&['localhost','127.0.0.1'].includes(location.host
  storeCallLine(group,id,0,text,source);
  void saveCallVoice(text,id,[clip]);
 });
+ mountLinePC(el('form'),voiceControls);
+}
 if(location.protocol==='https:'&&/Android/i.test(navigator.userAgent))mountMobileVoice(el('form'),async(text,signal,rememberCall)=>{const id=selected;if(!id||activeGroup||routerBusy||!loadRouter().enabled||!loadRouter().key)throw Error('NPCを1人選択し、OpenRouterを有効にしてください');const n=actors[id-1];routerBusy=true;reset.disabled=true;try{const history=chat.filter(m=>m.from===id||m.to===id).slice(-20);if(rememberCall){post(0,id,text);save();render();}const answer=await routerReply(localRomancePrompt(text),history,id,Object.fromEntries(Object.entries(feelings(n)).filter(([k])=>k!=='arousal')),level(id),{name:name(id),common:commonProfile.value,description:n.personalityProfile??'',goal:motivation(id).goal},recall(memory,id,text,10),undefined,false,Date.now()+60000,signal);if(signal.aborted)throw Error('中断');if(!answer)throw Error('応答なし');if(rememberCall){post(id,0,answer);save();render();}const reading=await readingFor(answer,[...history.slice(-3).map(m=>m.text),text].join('\n'));signal.throwIfAborted();return reading;}finally{routerBusy=false;reset.disabled=false;}});if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(console.warn);
 
 const mentionInput=el<HTMLInputElement>('message');

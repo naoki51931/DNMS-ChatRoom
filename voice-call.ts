@@ -107,13 +107,15 @@ export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,
  try{status.textContent='テスト通話：マイク待機';r.start();}catch(e){status.textContent=String(e);testMode=false;session=undefined;s.abort();refresh();}
  };next();
  };
- window.addEventListener('dnms-x-call-connected',()=>{
-  callLog('X接続確認ボタン受信');panel.open=true;panel.scrollIntoView({block:'nearest'});
-  if(session||busy){status.textContent='既存の通話を終了してからX通話を開始してください。';return;}
-  external.checked=true;channel.value='x';pushMode.checked=false;barge.checked=false;auto.checked=true;handsfree.checked=true;input.value='';
+ const showPanel=()=>{panel.open=true;panel.scrollIntoView({block:'nearest'});};
+ function connectExternal(kind:'x'|'line',manual=false){
+  const label=kind==='x'?'X':'LINE';callLog(label+'接続確認ボタン受信');showPanel();
+  if(session||busy){const message='既存の通話を終了してから'+label+'通話を開始してください。';status.textContent=message;return message;}
+  external.checked=true;channel.value=kind;pushMode.checked=false;barge.checked=false;auto.checked=!manual;handsfree.checked=!manual;input.value='';
   consent.checked=consent.checked&&confirm('相手は会話内容の履歴・記憶への保存にも同意していますか？ キャンセルなら保存しません。');
-  refresh();start.click();
- });
+  refresh();start.click();return label+'の音声経路を準備中。音声通話欄で進捗を確認してください。';
+ }
+ window.addEventListener('dnms-x-call-connected',()=>{connectExternal('x');});
  window.addEventListener('pagehide',()=>{if(session)end.click();});
  const output=document.createElement('button');output.type='button';output.textContent='音声出力先設定';output.onclick=()=>{if(session||busy){status.textContent='通話終了後に変更してください';return;}void chooseVoiceOutput().then(()=>{status.textContent='出力先設定を確認しました';}).catch(e=>{status.textContent=String(e);});};
  const check=document.createElement('button');check.type='button';check.textContent='音声モデル接続テスト';check.onclick=async()=>{if(session||busy)return;busy=true;refresh();try{const res=await fetch('/__dnms/voice/speak',{method:'POST',headers:{'Content-Type':'application/json','x-dnms-voice':'1'},body:JSON.stringify({text:'こんにちは。',speed:1}),signal:AbortSignal.timeout(195000)});if(!res.ok)throw Error('音声モデル接続 HTTP '+res.status);const data=await res.blob();status.textContent='音声合成成功: '+data.size+' bytes';}catch(e){status.textContent=String(e);}finally{busy=false;refresh();}};
@@ -123,4 +125,29 @@ export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,
  const copyLog=document.createElement('button');copyLog.type='button';copyLog.textContent='ログをコピー';copyLog.onclick=()=>{void navigator.clipboard.writeText(logArea.value).catch(()=>{logArea.focus();logArea.select();});};
  logs.append(logTitle,logArea,copyLog);
  panel.append(title,test,check,consentLabel,pushLabel,autoLabel,handsfreeLabel,bargeLabel,externalLabel,channel,output,start,end,interrupt,listen,input,push,send,status,logs);host.before(panel);refresh();
+ const activeLine=()=>!!session&&external.checked&&channel.value==='line';
+ const manualReady=()=>activeLine()&&externalReady&&!auto.checked&&!handsfree.checked&&!busy;
+ return {
+  connect:(manual:boolean)=>connectExternal('line',manual),
+  async check(){
+   showPanel();
+   if(session||busy)return '既存の通話を終了してから接続テストしてください。';
+   busy=true;refresh();status.textContent='LINE接続テスト中';callLog('LINE接続テスト開始');
+   try{
+    if(!await hasVoiceOutput())throw Error('仮想音声出力先を設定してください。');
+    const controller=new AbortController();
+    const res=await fetch('/__dnms/voice/control/external-check',{method:'POST',headers:{'Content-Type':'application/json','x-dnms-voice':'1'},body:JSON.stringify({channel:'line'}),signal:AbortSignal.timeout(60000)});
+    if(!res.ok)throw Error('外部音声認識 HTTP '+res.status+': '+(await res.text()).slice(0,300));
+    await prepareVoice('こんにちは。',token,1,'Neutral',controller.signal);
+    status.textContent='LINE音声経路の検査成功（発信・録音・再生なし）。LINEアプリ側の接続は手動確認してください。';callLog('LINE接続テスト成功');
+   }catch(e){status.textContent=String(e);callLog('LINE接続テスト失敗',callErrorKind(e));}
+   finally{busy=false;refresh();}
+   return status.textContent||'接続テスト終了';
+  },
+  output(){showPanel();if(session||busy)return '通話終了後に出力先を変更してください。';output.click();return '音声出力先の設定を開きました。';},
+  listen(){showPanel();if(!activeLine())return 'LINEとの通話接続後に会話開始を押してください。';if(!manualReady())return '音声経路の準備中、自動連続会話中、または録音・返答中です。手動モードは通話開始前に選択してください。';listen.click();return '相手の発話認識を開始しました。音声通話欄で確認してください。';},
+  send(){showPanel();if(!manualReady())return 'LINEの手動通話が待機状態のときに送信できます。';if(!input.value.trim()){input.focus();return '発話欄に文字を入力するか、相手の発話を認識してください。';}send.click();return '発話を送信しました。奈央の返答を待っています。';},
+  end(){showPanel();if(!activeLine())return 'LINEの通話セッションは開始されていません。';end.click();return '奈央のLINE通話を終了しました。LINEアプリ側でも通話を終了してください。';},
+  show(){showPanel();if(activeLine()&&!busy)input.focus();return '音声通話欄を表示しました。';}
+ };
 }

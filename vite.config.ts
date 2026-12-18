@@ -42,6 +42,14 @@ export default defineConfig({plugins:[{name:'dnms-android-screen',configureServe
  }catch(e){console.warn('[DNMS voice] synthesis failed',e instanceof Error?e.name:'Error');res.statusCode=502;res.end(String(e));}
  });
  if(process.env.DNMS_PC_AGENT!=='1')return;
+ // Launch exactly one installed LINE Start-menu entry; no arbitrary commands, recipient or call automation.
+ server.middlewares.use('/__dnms/line/pc/open',(req,res)=>{
+ const host=req.headers.host??'';
+ if(req.method!=='POST'||req.headers['x-dnms-line-pc']!=='1'||! /^(127\.0\.0\.1|localhost):5173$/.test(host)||req.headers.origin!=='http://'+host){res.statusCode=403;res.end();return;}
+ if(process.platform!=='win32'){res.statusCode=501;res.end('Windows LINE app required');return;}
+ const script=String.raw`$ErrorActionPreference='Stop'; $apps=@(Get-StartApps | Where-Object { $_.Name -eq 'LINE' -and $_.AppID }); if($apps.Count -ne 1){ exit 3 }; $id=$apps[0].AppID; if($id -match '[\r\n"]'){exit 3}; Start-Process -FilePath explorer.exe -ArgumentList ('"shell:AppsFolder\'+$id+'"')`;
+ execFile('powershell.exe',['-NoProfile','-NonInteractive','-Command',script],{timeout:12000,windowsHide:true},error=>{res.setHeader('Cache-Control','no-store');if(error){res.statusCode=503;res.end('Open LINE manually from the Windows Start menu');}else{res.end('Launch requested');}});
+ });
  const voiceToken=randomBytes(32).toString('hex');
  let bridge:ReturnType<typeof spawn>|undefined;
  server.httpServer?.once('close',()=>bridge?.kill());

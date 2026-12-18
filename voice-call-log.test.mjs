@@ -8,6 +8,7 @@ class Elem {
  before(node){this.panel=node;}
  setAttribute(){}
  scrollIntoView(){}
+ focus(){}
  click(){return this.onclick?.();}
 }
 const events=new Map();
@@ -78,4 +79,59 @@ test('X call does not request greeting storage without consent',async()=>{
   for(let i=0;i<100&&!callLogText().includes('Whisper probe failed');i++)await new Promise(r=>setTimeout(r,5));
   assert.ok(callLogText().includes('Whisper probe failed'));assert.deepEqual(greetings,[]);
  }finally{globalThis.fetch=origFetch;globalThis.confirm=prevConfirm;}
+});
+
+test('LINE manual mode routes recognition, response and history as LINE; cannot end X session',async()=>{
+ const origFetch=globalThis.fetch,prevConfirm=globalThis.confirm;
+ globalThis.confirm=()=>true;
+ const requests=[],heard=[],greetings=[];
+ globalThis.fetch=async(url,options)=>{
+  requests.push({url,body:JSON.parse(options?.body||'{}')});
+  if(url.endsWith('/speak'))return new Response(new Uint8Array(100),{headers:{'Content-Type':'audio/wav'}});
+  if(url.endsWith('/external-check'))return Response.json({configured:true});
+  if(url.endsWith('/listen'))return Response.json({text:'LINEでこんにちは'});
+  if(url.endsWith('/cancel'))return Response.json({cancelled:true});
+  throw Error('Unexpected request '+url);
+ };
+ const host=new Elem();
+ try{
+  const controls=mountVoiceCall(host,async(text,token,signal,remember,source)=>{heard.push({text,remember,source});},(text,clip,source)=>greetings.push(source));
+  assert.match(controls.end(),/開始されていません/);
+  assert.match(controls.connect(true),/LINEの音声経路/);
+  for(let i=0;i<100&&!requests.some(r=>r.url.endsWith('/external-check'));i++)await new Promise(r=>setTimeout(r,5));
+  await new Promise(r=>setTimeout(r,15));
+  assert.equal(requests.find(r=>r.url.endsWith('/external-check')).body.channel,'line');
+  assert.deepEqual(greetings,['line']);
+  assert.equal(requests.filter(r=>r.url.endsWith('/listen')).length,0);
+  assert.match(controls.listen(),/開始しました/);
+  for(let i=0;i<100&&host.panel.children.find(e=>e?.placeholder==='音声認識結果（確認・修正可能）').value!=='LINEでこんにちは';i++)await new Promise(r=>setTimeout(r,5));
+  assert.equal(requests.find(r=>r.url.endsWith('/listen')).body.channel,'line');
+  assert.equal(heard.length,0);assert.match(controls.send(),/送信しました/);
+  for(let i=0;i<100&&!heard.length;i++)await new Promise(r=>setTimeout(r,5));
+  assert.deepEqual(heard,[{text:'LINEでこんにちは',remember:true,source:'line'}]);
+  assert.match(controls.end(),/終了しました/);
+  const x=mountVoiceCall(new Elem(),async()=>{});
+  events.get('dnms-x-call-connected')();
+  assert.match(x.end(),/開始されていません/);
+  assert.match(x.connect(true),/既存の通話/);
+  // Explicitly stop the X session using the original shared handler.
+  events.get('pagehide')();
+ }finally{host.panel.children.find(e=>e?.textContent==='通話終了')?.click();globalThis.fetch=origFetch;globalThis.confirm=prevConfirm;}
+});
+test('LINE connection test checks synthesis and input without opening a call or recording/playing',async()=>{
+ const origFetch=globalThis.fetch;
+ const calls=[],before=actions.filter(a=>a==='play').length;
+ globalThis.fetch=async(url,options)=>{
+  calls.push({url,body:JSON.parse(options?.body||'{}')});
+  if(url.endsWith('/external-check'))return Response.json({configured:true});
+  if(url.endsWith('/speak'))return new Response(new Uint8Array(100),{headers:{'Content-Type':'audio/wav'}});
+  throw Error('Unexpected '+url);
+ };
+ try{
+  const controls=mountVoiceCall(new Elem(),async()=>{});
+  assert.match(await controls.check(),/検査成功/);
+  assert.equal(calls[0].body.channel,'line');assert.equal(calls.length,2);
+  assert.equal(actions.filter(a=>a==='play').length,before);
+  assert.match(controls.end(),/開始されていません/);
+ }finally{globalThis.fetch=origFetch;}
 });
