@@ -1,6 +1,7 @@
 import {xCallTarget,parseXCallCommand} from './x-call-extension/target.js';
+import {readXCallHistory,rememberXCall,forgetXCall,filterXContacts} from './x-call-history.ts';
 const extensionId='bopkfkhknimfeaggdbncjgpiibkcfggg';
-type Runtime={sendMessage:(id:string,message:unknown,callback:(response?:{status?:string;version?:string;reason?:string})=>void)=>void;lastError?:{message?:string}};
+type Runtime={sendMessage:(id:string,message:unknown,callback:(response?:{status?:string;version?:string;reason?:string;contact?:{target?:string;name?:string;handle?:string;avatar?:string}})=>void)=>void;lastError?:{message?:string}};
 export function mountXOutgoing(panel:HTMLElement,form:HTMLElement,field:HTMLInputElement,status:HTMLElement,selectLog:()=>void){
  const target=document.createElement('input');target.placeholder='相手のX DM URL（空欄なら開いているXチャット）';target.setAttribute('aria-label','X通話相手');target.autocomplete='off';
  const dial=document.createElement('button');dial.type='button';dial.textContent='📞 X音声通話を発信';
@@ -8,6 +9,32 @@ export function mountXOutgoing(panel:HTMLElement,form:HTMLElement,field:HTMLInpu
  const connected=document.createElement('button');connected.type='button';connected.textContent='X接続済み・奈央の会話開始';
  const diagnose=document.createElement('button');diagnose.type='button';diagnose.textContent='拡張機能接続テスト（発信しない）';
  const hint=document.createElement('p');hint.textContent='Xで相手のチャットを開いてから、宛先を空欄のまま発信できます（Xチャットタブは1つにしてください）。接続後に会話開始を押してください。';
+ const picker=document.createElement('div');picker.style.cssText='position:relative;min-width:0;width:100%';
+ target.style.width='100%';target.style.boxSizing='border-box';target.setAttribute('aria-expanded','false');target.setAttribute('aria-controls','x-call-history');
+ const menu=document.createElement('div');menu.id='x-call-history';menu.hidden=true;menu.style.cssText='margin-top:4px;max-height:320px;overflow:auto;background:#20252e;color:#f1f5f9;border:1px solid #64748b;border-radius:10px;box-shadow:0 6px 18px #0005;padding:4px';
+ const closeHistory=()=>{menu.hidden=true;target.setAttribute('aria-expanded','false');};
+ function showHistory(query=''){
+  const entries=filterXContacts(readXCallHistory(),query);menu.replaceChildren();
+  if(!entries.length){const empty=document.createElement('div');empty.textContent=query?'一致する発信履歴がありません':'発信履歴はまだありません';empty.style.padding='10px';menu.append(empty);}
+  for(const contact of entries){
+   const row=document.createElement('div');row.style.cssText='display:flex;align-items:center;gap:5px;margin:3px 0';
+   const choose=document.createElement('button');choose.type='button';choose.style.cssText='display:flex;align-items:center;text-align:left;gap:10px;flex:1;min-width:0;padding:8px;background:transparent;color:inherit;border:1px solid #64748b;border-radius:8px';
+   const avatar=document.createElement('span');avatar.style.cssText='width:40px;height:40px;flex:0 0 40px;position:relative;display:grid;place-items:center;border-radius:50%;background:#475569;overflow:hidden';avatar.textContent=(contact.name||contact.handle.replace('@','')||'X').slice(0,1);
+   if(contact.avatar){const img=document.createElement('img');img.alt='';img.referrerPolicy='no-referrer';img.loading='lazy';img.style.cssText='position:absolute;inset:0;width:100%;height:100%;object-fit:cover';img.onerror=()=>img.remove();avatar.append(img);img.src=contact.avatar;}
+   const info=document.createElement('span');info.style.cssText='min-width:0;overflow-wrap:anywhere;flex:1';
+   const name=document.createElement('strong');name.textContent=contact.name||contact.handle||'X DM '+contact.target.split('/').at(-1);
+   const detail=document.createElement('small');detail.style.cssText='display:block;opacity:.8';detail.textContent=[contact.handle&&contact.handle!==name.textContent?contact.handle:'',new Date(contact.at).toLocaleString('ja-JP'),contact.target.startsWith('@')?'手動発信':''].filter(Boolean).join(' · ');info.append(name,detail);choose.append(avatar,info);
+   choose.onclick=()=>{target.value=contact.target;target.focus();closeHistory();};
+   const remove=document.createElement('button');remove.type='button';remove.textContent='×';remove.title='この発信履歴を削除';remove.setAttribute('aria-label',name.textContent+' の履歴を削除');remove.onclick=()=>{if(forgetXCall(contact.target))showHistory();else status.textContent='発信履歴を削除できませんでした。';};
+   row.append(choose,remove);menu.append(row);
+  }
+  menu.hidden=false;target.setAttribute('aria-expanded','true');
+ }
+ target.onfocus=()=>showHistory();target.onclick=()=>{if(menu.hidden)showHistory();};target.oninput=()=>showHistory(target.value);
+ picker.addEventListener('focusout',e=>{if(!picker.contains(e.relatedTarget as Node|null))closeHistory();});
+ picker.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();target.focus();closeHistory();}else if(e.key==='ArrowDown'&&e.target===target){e.preventDefault();if(menu.hidden)showHistory();menu.querySelector('button')?.focus();}});
+ document.addEventListener('pointerdown',e=>{if(!picker.contains(e.target as Node))closeHistory();});
+ picker.append(target,menu);
  let busy=false;
  const getTarget=()=>xCallTarget(target.value);
  const getRuntime=()=>(window as unknown as {chrome?:{runtime?:Runtime}}).chrome?.runtime;
@@ -33,7 +60,7 @@ export function mountXOutgoing(panel:HTMLElement,form:HTMLElement,field:HTMLInpu
  }
  manual.onclick=()=>{selectLog();openManual();};
  function requestCall(){
-  selectLog();if(busy)return;const t=getTarget(),current=!target.value.trim();
+  selectLog();closeHistory();if(busy)return;const t=getTarget(),current=!target.value.trim();
   if(!t&&!current){status.textContent='指定されたDM URLに対応していません。Xで相手のチャットを開き、宛先を空欄にして発信してください。';target.focus();return;}
   if(t?.kind==='profile'){openManual();return;}
   if(!confirm((current?'開いているXチャット':('Xの '+t?.url))+' にAI音声通話を発信しますか？ 相手にAIであることを明示し、会話・記憶利用の同意を得てください。'))return;
@@ -45,7 +72,12 @@ export function mountXOutgoing(panel:HTMLElement,form:HTMLElement,field:HTMLInpu
    clearTimeout(timer);if(expired){void runtime.lastError;return;}busy=false;dial.disabled=false;
    if(runtime.lastError){status.textContent='X拡張機能との通信失敗：'+(runtime.lastError.message??'詳細なし')+'。発信済みかX側で確認してください。自動再試行しません。';return;}
    switch(response?.status){
-    case 'clicked':status.textContent='Xの音声通話ボタンを操作しました。相手が出たことを確認し、会話開始を押してください。';break;
+    case 'clicked':{
+     const c=response.contact;
+     // Use the explicit DM target if available; current-tab calls need a confirmed identity from X.
+     const saved=rememberXCall({target:t?.url||c?.target,name:c?.name,handle:c?.handle,avatar:c?.avatar,at:Date.now()});
+     status.textContent='Xの音声通話ボタンを操作しました。相手が出たことを確認し、会話開始を押してください。'+(saved?'（発信履歴に保存）':'（宛先不明または保存不可）');break;
+    }
     case 'manual':status.textContent=response.reason==='changed-page'?'Xが別の画面に移動しました。相手のチャットを開いて宛先を空欄にし、再度発信してください。':'音声通話ボタンを特定できません。Xの電話アイコンを開いて音声通話を手動で選択してください。';break;
     case 'no-chat-tab':status.textContent='Xで相手のチャットを先に開いてください。';break;
     case 'multiple-tabs':status.textContent='Xチャットのタブが複数あります。通話相手のタブだけを残してください。';break;
@@ -58,7 +90,7 @@ export function mountXOutgoing(panel:HTMLElement,form:HTMLElement,field:HTMLInpu
  }
  dial.onclick=requestCall;
  connected.onclick=()=>{if(busy)return;if(!confirm('Xの音声通話は接続済みで、相手はAIとの通話に同意していますか？'))return;window.dispatchEvent(new Event('dnms-x-call-connected'));};
- panel.append(target,diagnose,dial,manual,connected,hint);
+ panel.append(picker,diagnose,dial,manual,connected,hint);
  window.addEventListener('submit',e=>{
   if(e.target!==form)return;const command=parseXCallCommand(field.value);
   if(!command)return;e.preventDefault();e.stopImmediatePropagation();panel.setAttribute('open','');panel.scrollIntoView({block:'nearest'});

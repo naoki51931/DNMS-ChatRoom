@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "DNMS X 音声通話",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "DNMS-ChatRoomから確認済みのX DM音声通話を開始する",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqI8ldoKSsVggFbNVZVkkCL8U+ubTmOC6QbFgbNxfglkzp8vT6BCJ6ETbUWlOggQlTLBf8jAwtGW67UIZatbCFNHcX06tqUXD6loLnzrmv0MSlDsjRW7yxNQ3QGuYp3meZJLZmxmegDbQtnDZ+A9CBhx7lSaaHyl+Ar+SkmXXdx1NmkUW1lYABts4Ln/Ydpof+s7DxdjALXk+pfLqiApJJVoMcbz98ySw773j8TQ64N4tCJLD5OmQEb4Lr8v9YHDJKJ0yDgJ3SLCtMUorqh6m6BZ8bzYBv+v8oUeH5D659LoLAGj85zl6IaI8BJ4BoX92VJ1xLrGUQZyovC5DUSVSZQIDAQAB",
   "permissions": [

@@ -34,7 +34,27 @@ async function dial(url,useCurrent=false){
     const audios=()=>buttons().filter(e=>audioLabels.has(label(e)));
     // Generic phone buttons are never blindly clicked: only an explicitly marked menu.
     const menus=()=>buttons().filter(e=>menuLabels.has(label(e))&&e.getAttribute('aria-haspopup')==='menu');
-    let menuOpened=false;
+    // Capture metadata before opening a menu, whose options may be rendered outside the DM header.
+    const contactFor=anchor=>{try{
+      // Only read identity from the call header or one visible conversation link matching the exact DM URL.
+      const roots=Array.from(document.querySelectorAll('[data-testid="DMConversationHeader"],[data-testid="DmConversationHeader"],[data-testid="dmConversationHeader"],[data-testid="conversationHeader"],[data-testid="chatHeader"],[data-testid="DM_Conversation_Header"],[data-testid="conversation-header"]')).filter(n=>n instanceof HTMLElement&&n.getClientRects().length&&n.contains(anchor));
+      const activePath=location.pathname.replace(/\/$/,'');
+      const exact=/^\/(?:messages|i\/chat)\/\d+(?:-\d+)?$/.test(activePath);
+      const matching=exact?Array.from(document.querySelectorAll('a[href]')).filter(a=>{try{const u=new URL(a.href,location.origin);return u.origin==='https://x.com'&&u.pathname.replace(/\/$/,'')===activePath&&a.getClientRects().length&&a.querySelector('img');}catch{return false;}}):[];
+      const header=roots.length===1?roots[0]:anchor.closest('header')||(matching.length===1?matching[0]:null);
+      const profileLinks=header?Array.from(header.querySelectorAll('a[href]')).map(a=>{try{const u=new URL(a.href,location.origin);return u.origin==='https://x.com'&&/^\/[A-Za-z0-9_]{1,15}$/.test(u.pathname)&&!['home','messages','explore','notifications','settings','compose','search','i'].includes(u.pathname.slice(1).toLowerCase())?{a,handle:'@'+u.pathname.slice(1)}:null;}catch{return null;}}).filter(Boolean):[];
+      const handles=[...new Set(profileLinks.map(p=>p.handle.toLowerCase()))];
+      const profile=handles.length===1?profileLinks[0]:null;
+      const avatarNodes=header?Array.from(header.querySelectorAll('img')).filter(img=>{try{const u=new URL(img.currentSrc||img.src);return u.origin==='https://pbs.twimg.com'&&u.pathname.startsWith('/profile_images/')&&img.getClientRects().length;}catch{return false;}}):[];
+      const avatarUrls=[...new Set(avatarNodes.map(img=>img.currentSrc||img.src))];
+      const avatar=avatarUrls.length===1?avatarUrls[0]:'';
+      const named=header?.querySelector('[data-testid="UserName"],[data-testid="userName"],[data-testid="conversationName"],[data-testid="chatName"]');
+      const name=(named?.innerText||profile?.a.innerText||(matching.length===1&&header===matching[0]?header.innerText:'')||'').split('\n')[0].trim().slice(0,120);
+      const target=/^\/(?:messages|i\/chat)\/\d+(?:-\d+)?$/.test(activePath)?location.origin+activePath:profile?.handle||'';
+      if(!target)return null;
+      return {target,name,handle:profile?.handle||'',avatar};
+    }catch{return null;}};
+    let menuOpened=false,menuContact=null;
     const until=Date.now()+12000;
     while(same()&&Date.now()<until){
      const candidates=audios();
@@ -43,14 +63,15 @@ async function dial(url,useCurrent=false){
       const button=candidates[0];
       if(!window.confirm('X画面のログイン中のアカウントと現在表示中の通話相手を確認してください。AI音声で発信します。相手にAIであることを伝えてください。音声通話を発信しますか？'))return 'cancelled';
       const fresh=audios();if(!same()||fresh.length!==1||fresh[0]!==button)return 'manual';
-      button.click();return 'clicked';
+      const direct=contactFor(button);const contact=direct&&(direct.name||direct.handle||direct.avatar)?direct:menuContact??direct;
+      button.click();return {status:'clicked',contact};
      }
-     if(!menuOpened){const options=menus();if(options.length===1){menuOpened=true;options[0].click();}}
+     if(!menuOpened){const options=menus();if(options.length===1){menuOpened=true;menuContact=contactFor(options[0]);options[0].click();}}
      await new Promise(r=>setTimeout(r,250));
     }
     return 'manual';
    },args:[expected,useCurrent]});
-   return {status:result?.result??'manual'};
+   return typeof result?.result==='object'&&result.result?.status==='clicked'?result.result:{status:result?.result??'manual'};
   }
   await pause(250);
  }
