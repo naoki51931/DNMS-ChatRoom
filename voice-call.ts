@@ -3,7 +3,7 @@ import type {CallSource} from './voice-transcript.ts';
 import {createPushRecognition,type PushRecognizer} from './voice-ptt.ts';
 import {createBargeMonitor} from './voice-barge.ts';
 import {callLog,callLogText,onCallLog,callErrorKind} from './voice-call-log.ts';
-import {prepareVoice,playPreparedVoice,stopVoice,chooseVoiceOutput,savedVoiceOutput,hasVoiceOutput,checkCableOutput,useCableOutput,usePcOutput,filterVoiceEcho,markVoiceEcho,monitorAcousticEcho,isAcousticEcho,warmCallThinking,beginCallThinking} from './voice-client.ts';
+import {prepareVoice,playPreparedVoice,stopVoice,chooseVoiceOutput,savedVoiceOutput,hasVoiceOutput,checkCableOutput,useCableOutput,usePcOutput,startAdminParticipation,filterVoiceEcho,markVoiceEcho,monitorAcousticEcho,isAcousticEcho,warmCallThinking,beginCallThinking} from './voice-client.ts';
 export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,signal:AbortSignal,remember:boolean,source:CallSource)=>Promise<void>,_recordGreeting?:(text:string,clip:Blob,source:CallSource)=>void){
  const panel=document.createElement('details'),title=document.createElement('summary');
  title.textContent='音声通話（試験版）';
@@ -22,6 +22,8 @@ export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,
  const barge=document.createElement('input');barge.type='checkbox';const bargeLabel=document.createElement('label');bargeLabel.append(barge,document.createTextNode(' 自動割り込み（試験版・ヘッドホン推奨）'));
  const external=document.createElement('input');external.type='checkbox';const externalLabel=document.createElement('label');externalLabel.append(external,document.createTextNode(' 外部通話（相手の同意・仮想音声設定済み）'));
  const oneCable=document.createElement('input');oneCable.type='checkbox';oneCable.checked=true;
+ const adminJoin=document.createElement('input');adminJoin.type='checkbox';adminJoin.checked=false;
+ const adminJoinLabel=document.createElement('label');adminJoinLabel.append(adminJoin,document.createTextNode(' PCで管理者も通話に参加する（LINE・ヘッドセット推奨）'));
  const oneCableLabel=document.createElement('label');oneCableLabel.append(oneCable,document.createTextNode(' LINE/X：VB-CABLE 1本・通話中だけ自動切替'));
  const channel=document.createElement('select');for(const [value,label] of [['line','LINE'],['x','X（PC）']]){const option=document.createElement('option');option.value=value;option.textContent=label;channel.append(option);}
  const test=document.createElement('button');test.type='button';test.textContent='テスト通話（PCマイク・スピーカー）';test.style.backgroundColor='#15803d';test.style.color='#fff';test.style.borderColor='#166534';
@@ -60,10 +62,12 @@ export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,
   callLog('Windows音声設定切替完了','送話 CABLE Input / 受話 PCスピーカー');
   timer=setInterval(()=>{if(checking||s.signal.aborted)return;checking=true;void routeRequest('route-ping',{route_id:key}).catch(()=>{if(session===s){end.click();status.textContent='音声経路が切断されました。再接続してください。';}}).finally(()=>{checking=false;});},5000);
  }
- function refresh(){oneCable.disabled=!!session||busy;test.disabled=!!session||busy;pushMode.disabled=!!session||busy||external.checked;external.disabled=!!session||busy;channel.disabled=!!session||busy||!external.checked;barge.disabled=!!session||busy||pushMode.checked;interrupt.disabled=!turn||turn.signal.aborted;consent.disabled=!!session||busy;auto.disabled=!!session||busy||pushMode.checked;handsfree.disabled=!!session||busy||pushMode.checked;listen.disabled=!session||busy||testMode||pushMode.checked||(external.checked&&!externalReady);push.disabled=!session||!pushMode.checked||external.checked||((!testMode||pcBrowserFallback)&&!getRecognizer())||!!queuedSpeech;start.disabled=!!session||busy;end.disabled=!session;send.disabled=!session||busy||testMode||!!ptt;input.disabled=!session;}
+ function refresh(){adminJoin.disabled=!!session||busy;oneCable.disabled=!!session||busy;test.disabled=!!session||busy;pushMode.disabled=!!session||busy||external.checked;external.disabled=!!session||busy;channel.disabled=!!session||busy||!external.checked;barge.disabled=!!session||busy||pushMode.checked;interrupt.disabled=!turn||turn.signal.aborted;consent.disabled=!!session||busy;auto.disabled=!!session||busy||pushMode.checked;handsfree.disabled=!!session||busy||pushMode.checked;listen.disabled=!session||busy||testMode||pushMode.checked||(external.checked&&!externalReady);push.disabled=!session||!pushMode.checked||external.checked||((!testMode||pcBrowserFallback)&&!getRecognizer())||!!queuedSpeech;start.disabled=!!session||busy;end.disabled=!session;send.disabled=!session||busy||testMode||!!ptt;input.disabled=!session;}
  external.onchange=()=>{if(external.checked){pushMode.checked=false;barge.checked=false;auto.checked=true;handsfree.checked=true;}refresh();};pushMode.onchange=refresh;
  start.onclick=async()=>{if(session||busy)return;if(pushMode.checked){if(!getRecognizer()){status.textContent='ブラウザ音声認識非対応：プッシュ時送信をOFFにしてください';return;}if(!confirm('押している間だけPCマイクを使用します。音声認識はブラウザ提供元のサービスに送信される場合があります。開始しますか？'))return;}if(external.checked&&barge.checked){status.textContent='外部通話には出力先指定と自動割り込みOFFが必要です';return;}if(external.checked&&oneCable.checked&&!confirm('Windowsの既定マイクとスピーカーを通話中だけ切り替えます。LINE/Xの音声設定はシステム既定を選択してください。デバイス名の取得に必要な場合はマイク権限を確認します（録音は保存しません）。PCスピーカー上の他アプリ音声も認識対象になるため、他の音声を停止し、相手の同意を確認してください。開始しますか？'))return;session=new AbortController();externalReady=false;callLog('通話開始',external.checked?channel.value:'chatroom');status.textContent=pushMode.checked?'プッシュ通話：ボタンを押して話す':'通話開始（録音ボタンで発話）';refresh();const s=session;if(external.checked){busy=true;refresh();try{
+  if(adminJoin.checked&&channel.value==='line'&&!oneCable.checked)throw Error('管理者参加にはVB-CABLE自動切替をONにしてください');
   if(oneCable.checked){await startRoute(s);s.signal.throwIfAborted();}
+  if(adminJoin.checked&&channel.value==='line'){if(!confirm('管理者の物理マイクをLINEへ送信します。参加者の同意を確認し、音の回り込み防止にヘッドセットを使用してください。開始しますか？'))throw Error('管理者参加をキャンセルしました');await startAdminParticipation(s.signal);s.signal.throwIfAborted();}
   callLog('音声出力先の検査開始');if(!oneCable.checked&&!await hasVoiceOutput()){callLog('音声出力先 NG','仮想出力を指定してください');throw Error('有効な音声出力先を設定してください');}if(s.signal.aborted)return;callLog('音声出力先 OK');
   // Validate receive audio before beginning the conversation.
   status.textContent='相手の音声入力を確認中';callLog('外部音声認識の検査開始');
@@ -154,7 +158,7 @@ export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,
  onCallLog(()=>{logArea.value=callLogText();logArea.scrollTop=logArea.scrollHeight;});
  const copyLog=document.createElement('button');copyLog.type='button';copyLog.textContent='ログをコピー';copyLog.onclick=()=>{void navigator.clipboard.writeText(logArea.value).catch(()=>{logArea.focus();logArea.select();});};
  logs.append(logTitle,logArea,copyLog);
- panel.append(title,test,check,consentLabel,pushLabel,autoLabel,handsfreeLabel,bargeLabel,externalLabel,oneCableLabel,channel,output,outputState,start,end,interrupt,listen,input,push,send,status,logs);host.before(panel);refresh();
+ panel.append(title,test,check,consentLabel,pushLabel,autoLabel,handsfreeLabel,bargeLabel,externalLabel,oneCableLabel,adminJoinLabel,channel,output,outputState,start,end,interrupt,listen,input,push,send,status,logs);host.before(panel);refresh();
  const activeLine=()=>!!session&&external.checked&&channel.value==='line';
  const manualReady=()=>activeLine()&&externalReady&&!auto.checked&&!handsfree.checked&&!busy;
  return {
