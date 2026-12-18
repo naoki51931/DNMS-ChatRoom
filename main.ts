@@ -133,7 +133,7 @@ if(location.protocol==='http:'&&['localhost','127.0.0.1'].includes(location.host
  // Snapshot the prior history so the new input is not duplicated in the LLM request.
  const prior=(group?group.messages:chat).slice();
  if(rememberCall){storeCallLine(group,0,group?0:ids[0]??0,text,source);}
- if(source!=='chatroom'&&(!loadRouter().enabled||!loadRouter().key)){await testReply();return;}
+ if(!loadRouter().enabled||!loadRouter().key){await testReply();return;}
  if(!ids.length||routerBusy||!loadRouter().enabled||!loadRouter().key)throw Error('NPCまたはグループを選択し、OpenRouterを有効にして待機してください');
  voiceGroupOffset+=ids.length;routerBusy=true;reset.disabled=true;
  try{
@@ -155,7 +155,7 @@ if(location.protocol==='http:'&&['localhost','127.0.0.1'].includes(location.host
     await queue.drain();
     spoken.push(name(id)+': '+completed.text);
    }catch(e){
-    if(signal.aborted||source==='chatroom'||!(e instanceof Error)||!(/OpenRouter HTTP 402(?: |$)|insufficient credits|credit balance|not enough credits|requires more credits/i.test(e.message))||completed.text)throw e;
+    if(signal.aborted||!(e instanceof Error)||!(/OpenRouter HTTP 402(?: |$)|insufficient credits|credit balance|not enough credits|requires more credits/i.test(e.message))||completed.text)throw e;
     try{localStorage.setItem('dnms.openrouter.creditNotice',String(Date.now()));}catch{}render();
     await queue.close();
     await testReply();
