@@ -126,12 +126,14 @@ function storeCallLine(group:PrivateGroup|undefined,from:number,to:number,text:s
 }
 if(location.protocol==='http:'&&['localhost','127.0.0.1'].includes(location.hostname)){
  const voiceControls=mountVoiceCall(el('form'),async(text,token,signal,rememberCall,source)=>{
+ const testReply=async()=>{const message='音声通話のテストです。';const clip=await prepareVoice(message,token,1,'Neutral',signal,message);await playPreparedVoice(clip,signal);};
  const group=activeGroup;
  const members=Array.from(new Set(group?.members??(selected?[selected]:[]))).filter(id=>!!actors[id-1]).slice(0,24);
  const ids=groupVoiceOrder(members,text,name,voiceGroupOffset);
  // Snapshot the prior history so the new input is not duplicated in the LLM request.
  const prior=(group?group.messages:chat).slice();
  if(rememberCall){storeCallLine(group,0,group?0:ids[0]??0,text,source);}
+ if(source!=='chatroom'&&(!loadRouter().enabled||!loadRouter().key)){await testReply();return;}
  if(!ids.length||routerBusy||!loadRouter().enabled||!loadRouter().key)throw Error('NPCまたはグループを選択し、OpenRouterを有効にして待機してください');
  voiceGroupOffset+=ids.length;routerBusy=true;reset.disabled=true;
  try{
@@ -152,11 +154,9 @@ if(location.protocol==='http:'&&['localhost','127.0.0.1'].includes(location.host
     await queue.drain();
     spoken.push(name(id)+': '+completed.text);
    }catch(e){
-    if(signal.aborted||source==='chatroom'||!(e instanceof Error)||!/^OpenRouter HTTP 402(?: |$)/.test(e.message)||completed.text)throw e;
+    if(signal.aborted||source==='chatroom'||!(e instanceof Error)||!(/OpenRouter HTTP 402(?: |$)|insufficient credits|credit balance|not enough credits|requires more credits/i.test(e.message))||completed.text)throw e;
     await queue.close();
-    const message='音声通話のテストです。聞こえていますか？';
-    const clip=await prepareVoice(message,token,1,'Neutral',signal,message);
-    if(!await playPreparedVoice(clip,signal))throw Error('テスト音声再生失敗');
+    await testReply();
     return;
    }finally{
     await queue.close();
