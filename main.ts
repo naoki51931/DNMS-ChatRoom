@@ -10,7 +10,7 @@ import {mountLinePC} from './line-pc.ts';
 import {mountXOutgoing} from './x-call-outgoing';
 import {parseXCallCommand} from './x-call-extension/target.js';
 import {loadVoice,resolveVoice,editVoice} from './voice-profile.ts';
-import {speakVoice,stopVoice,prepareVoice,isCallVoicePlaying,saveCallVoice} from './voice-client.ts';
+import {playPreparedVoice,speakVoice,stopVoice,prepareVoice,isCallVoicePlaying,saveCallVoice} from './voice-client.ts';
 import {memorySyncConfig} from './memory-sync-config';
 import {routerReply} from './openrouter-chat';
 import {loadRouter} from './openrouter-settings';
@@ -151,6 +151,13 @@ if(location.protocol==='http:'&&['localhost','127.0.0.1'].includes(location.host
     if(signal.aborted)return;if(!answer)throw Error('応答なし');
     await queue.drain();
     spoken.push(name(id)+': '+completed.text);
+   }catch(e){
+    if(signal.aborted||source==='chatroom'||!(e instanceof Error)||!/^OpenRouter HTTP 402(?: |$)/.test(e.message)||completed.text)throw e;
+    await queue.close();
+    const message='音声通話のテストです。聞こえていますか？';
+    const clip=await prepareVoice(message,token,1,'Neutral',signal,message);
+    if(!await playPreparedVoice(clip,signal))throw Error('テスト音声再生失敗');
+    return;
    }finally{
     await queue.close();
     // Also persist completed clips if the call was interrupted or a later clip failed.
