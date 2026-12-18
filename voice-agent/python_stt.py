@@ -133,7 +133,7 @@ def record(path,seconds,endpoint,detect,loopback=False):
             if quiet>=(30 if pc_test else 24): break
     finally:
         stream.close()
-    if pc_test: print(f"[DNMS PC mic] peak RMS={peak:.5f}, gain=4",flush=True,file=sys.stderr)
+    if pc_test: print(f"[DNMS PC mic] peak RMS={peak:.5f}, gain=6",flush=True,file=sys.stderr)
     if not collected:
         Path(path).write_bytes(b"");return
     samples=np.concatenate(collected)
