@@ -124,6 +124,22 @@ export async function usePcOutput(signal:AbortSignal){
  signal.addEventListener('abort',()=>{if(temporaryOutput===chosen)temporaryOutput=undefined;},{once:true});
  callLog('PCテスト音声出力',device?'物理スピーカー':'システム既定');
 }
+let adminMonitor:{id:string;signal:AbortSignal}|undefined;
+export async function startAdminParticipation(signal:AbortSignal){
+ const cable=temporaryOutput?.id;if(!cable)throw Error('管理者参加にはVB-CABLE自動切替が必要です');
+ const physical=(d:MediaDeviceInfo)=>!!d.label&&!['default','communications'].includes(d.deviceId)&&!/CABLE|VB-Audio|Voicemeeter|virtual|stereo mix/i.test(d.label);
+ const devices=await navigator.mediaDevices.enumerateDevices();
+ const mic=devices.filter(d=>d.kind==='audioinput'&&physical(d)).find(d=>/Realtek|マイク|microphone/i.test(d.label));
+ const speaker=devices.filter(d=>d.kind==='audiooutput'&&physical(d)).find(d=>/Realtek|スピーカー|speaker|headphone/i.test(d.label));
+ if(!mic||!speaker)throw Error('管理者用の物理マイク・スピーカーを確認してください');
+ await verifyOutput(speaker.deviceId);signal.throwIfAborted();
+ const stream=await navigator.mediaDevices.getUserMedia({audio:{deviceId:{exact:mic.deviceId},echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+ const relay=new Audio();relay.srcObject=stream;
+ const routed=relay as HTMLAudioElement & {setSinkId?:(id:string)=>Promise<void>};
+ const monitor={id:speaker.deviceId,signal};
+ const cleanup=()=>{relay.pause();relay.srcObject=null;stream.getTracks().forEach(t=>t.stop());if(adminMonitor===monitor)adminMonitor=undefined;};
+ try{signal.throwIfAborted();signal.addEventListener('abort',cleanup,{once:true});if(!routed.setSinkId)throw Error('音声出力先指定非対応');await routed.setSinkId(cable);signal.throwIfAborted();await relay.play();signal.throwIfAborted();adminMonitor=monitor;callLog('管理者参加','物理マイク → CABLE / 奈央 → PCスピーカー');}catch(e){cleanup();throw e;}
+}
 export async function useCableOutput(signal:AbortSignal){
  const id=await checkCableOutput(true,signal);signal.throwIfAborted();const chosen={id,signal};temporaryOutput=chosen;
  signal.addEventListener('abort',()=>{if(temporaryOutput===chosen)temporaryOutput=undefined;},{once:true});
@@ -279,6 +295,7 @@ export async function playPreparedVoice(blob:Blob,signal:AbortSignal){
  const url=URL.createObjectURL(blob),audio=new Audio(url);current=audio;preparedActive=true;
  const abort=()=>controller.abort();signal.addEventListener('abort',abort,{once:true});
  let watch:ReturnType<typeof watchPlayback>|undefined;
+ let monitorAudio:HTMLAudioElement|undefined;
  try{
   const sink=temporaryOutput?.id??localStorage.getItem(outputKey);
   callLog('通話音声出力',sink?'指定デバイス':'既定デバイス');
@@ -286,13 +303,14 @@ export async function playPreparedVoice(blob:Blob,signal:AbortSignal){
   controller.signal.throwIfAborted();
   markVoiceEcho(...(clipText.get(blob)??[]));await setAcousticReference(blob,audio).catch(console.warn);controller.signal.throwIfAborted();
   watch=watchPlayback(audio,controller.signal);
+  if(adminMonitor&&!adminMonitor.signal.aborted){const local=new Audio(url) as HTMLAudioElement & {setSinkId?:(id:string)=>Promise<void>};monitorAudio=local;if(!local.setSinkId)throw Error('管理者音声出力非対応');await local.setSinkId(adminMonitor.id);controller.signal.throwIfAborted();await local.play();}
   await audio.play();callLog('音声再生開始',playbackPosition(audio));
   const result=await watch.finished;
   if(result==='ended')callLog('音声再生終了',playbackPosition(audio));
   else if(!controller.signal.aborted){const reason=playbackError(result,audio)+' | '+playbackPosition(audio);callLog('音声再生失敗',reason);throw Error('通話音声再生失敗: '+reason);}
   else callLog('音声再生停止',playbackPosition(audio));
   return result==='ended';
- }catch(e){callLog('音声出力エラー',callErrorKind(e));throw e;}finally{if(acousticRef?.audio===audio)acousticRef=undefined;echoUntil=Date.now()+1500;preparedActive=false;watch?.dispose();signal.removeEventListener('abort',abort);audio.pause();URL.revokeObjectURL(url);if(current===audio)current=undefined;if(pending===controller)pending=undefined;}
+ }catch(e){callLog('音声出力エラー',callErrorKind(e));throw e;}finally{if(acousticRef?.audio===audio)acousticRef=undefined;echoUntil=Date.now()+1500;preparedActive=false;watch?.dispose();signal.removeEventListener('abort',abort);monitorAudio?.pause();audio.pause();URL.revokeObjectURL(url);if(current===audio)current=undefined;if(pending===controller)pending=undefined;}
 }
 
 
