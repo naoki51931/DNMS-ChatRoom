@@ -727,4 +727,5 @@ if(location.hostname==='127.0.0.1'){
  button('過去ポストから下書き生成',()=>void generate('以前のポストに似た新しいポストを作成'));
  window.addEventListener('submit',e=>{if(e.target!==el('form'))return;const field=el<HTMLInputElement>('message');const request=field.value.trim();if(!/(ポスト|ツイート|リポスト|リプライ)/.test(request)||!/(以前|過去|似た|確認)/.test(request))return;e.preventDefault();e.stopImmediatePropagation();panel.open=true;panel.scrollIntoView({block:'nearest'});field.value='';const id=selected||1;post(0,id,request);post(id,0,history.value.trim()?'過去のポストを参考に、新しい下書きを作るね。':'専用ブラウザで過去のポストを取得して下書きを作るね。');save();render();void generate(request);},true);
  panel.append(status);el('form').before(panel);
+ const linePCPanel=Array.from(el('form').parentElement?.querySelectorAll('details')??[]).find(p=>p.querySelector(':scope > summary')?.textContent==='LINE（PC）');if(linePCPanel)panel.after(linePCPanel);
 }
