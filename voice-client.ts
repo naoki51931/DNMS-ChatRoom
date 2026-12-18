@@ -70,7 +70,15 @@ async function verifyOutput(id:string){
 }
 let temporaryOutput:{id:string;signal:AbortSignal}|undefined;
 function cableCandidates(list:VoiceOutput[]){
- return list.filter(d=>!['default','communications'].includes(d.deviceId)&&/^\s*CABLE\s+Input(?:\s*\(|\s*$)/i.test(d.label));
+ const devices=list.filter(d=>!['default','communications'].includes(d.deviceId));
+ const standard=devices.filter(d=>/^\s*CABLE\s+Input(?:\s*\(|\s*$)/i.test(d.label));
+ const aliases=devices.filter(d=>/\bVB-Audio\s+Virtual\s+Cable\b/i.test(d.label)&&! /\bCABLE\s+Output\b/i.test(d.label)&&(/\bCABLE\s+In\s+16\s+Ch\b/i.test(d.label)||/スピーカー|Speakers?/i.test(d.label)));
+ const saved=localStorage.getItem(outputKey);
+ const selected=[...standard,...aliases].find(d=>d.deviceId===saved);
+ if(selected)return [selected];
+ if(standard.length)return standard;
+ const speakers=aliases.filter(d=>/スピーカー|Speakers?/i.test(d.label));
+ return speakers.length?speakers:aliases;
 }
 function cableError(code:string,message:string):never{
  callLog('CABLE Input 検査失敗',code);
