@@ -8,6 +8,7 @@ import tempfile
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Lock, Event
+from concurrent.futures import ThreadPoolExecutor
 import re
 import time
 from tts import synthesize
@@ -189,14 +190,27 @@ def serve():
                         command=[*engine,"--record-loopback" if routed else ("--record-utterance" if detect else "--record-pcm"),pcm,"10" if detect else "5"]
                         if data.get("external") is True and (not endpoint or data.get("channel") not in {"line","x"}): raise ValueError("External capture endpoint required")
                         if endpoint: command.append(endpoint)
-                        run_capture(command,17,event)
-                        if Path(pcm).stat().st_size==0:
-                            self.reply(200,b'{"text":""}',"application/json")
-                            return
-                        try: result=worker.transcribe(engine,model,pcm,event)
-                        except InterruptedError: raise
-                        except Exception: raise RuntimeError("DNMS_WHISPER_FAILED") from None
-                    self.reply(200,json.dumps({"text":result.decode("utf-8").strip()},ensure_ascii=False).encode("utf-8"),"application/json; charset=utf-8")
+                        captures=[pcm]
+                        if routed and data.get("channel")=="line" and data.get("admin_join") is True:
+                            mic_pcm=str(Path(folder)/"admin.pcm")
+                            mic_command=[*engine,"--record-utterance",mic_pcm,"10","DNMS_PC_MIC"]
+                            with ThreadPoolExecutor(max_workers=2) as pool:
+                                remote=pool.submit(run_capture,command,17,event)
+                                admin=pool.submit(run_capture,mic_command,17,event)
+                                remote.result()
+                                admin.result()
+                            captures.append(mic_pcm)
+                        else:
+                            run_capture(command,17,event)
+                        results=[]
+                        for captured in captures:
+                            if Path(captured).stat().st_size==0: continue
+                            try: result=worker.transcribe(engine,model,captured,event)
+                            except InterruptedError: raise
+                            except Exception: raise RuntimeError("DNMS_WHISPER_FAILED") from None
+                            value=result.decode("utf-8").strip()
+                            if value and value not in results: results.append(value)
+                    self.reply(200,json.dumps({"text":"\n".join(results)},ensure_ascii=False).encode("utf-8"),"application/json; charset=utf-8")
                     return
                 original=data["text"]
                 reading=data.get("reading",original)
