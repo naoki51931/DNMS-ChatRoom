@@ -22,7 +22,7 @@ test('extension accepts only local origin and never repeats or clicks ambiguous 
  globalThis.document={querySelectorAll:()=>mode==='ambiguous'?[button,second]:[button]};
  globalThis.window={confirm(){confirmed++;return mode!=='cancel';}};
  globalThis.location={origin:'https://x.com',pathname:'/messages/123-456'};
- globalThis.chrome={runtime:{onMessageExternal:{addListener(fn){listener=fn;}}},
+ globalThis.chrome={runtime:{getManifest:()=>({version:'0.1.1'}),onMessageExternal:{addListener(fn){listener=fn;}}},
   tabs:{async create({url}){created++;tabUrl=url;return {id:1};},async get(){return {status:'complete',url:mode==='redirect'?'https://x.com/messages/999':tabUrl};}},
   scripting:{async executeScript({func,args}){return [{result:await func(...args)}];}}
  };
@@ -30,6 +30,7 @@ test('extension accepts only local origin and never repeats or clicks ambiguous 
  const msg={action:'dnms-x-audio-call',url:'https://x.com/messages/123-456'};
  assert.equal(listener(msg,{url:'https://evil.test/'},()=>assert.fail()),false);
  assert.equal(created,0);
+ let ping;assert.equal(listener({action:'dnms-x-call-ping'},{url:'http://127.0.0.1:5173/'},result=>{ping=result;}),false);assert.deepEqual(ping,{status:'ready',version:'0.1.1'});assert.equal(created,0);
  const send=()=>new Promise(resolve=>listener(msg,{url:'http://127.0.0.1:5173/'},result=>setTimeout(()=>resolve(result),0)));
  assert.deepEqual(await send(),{status:'clicked'});assert.equal(clicked,1);assert.equal(confirmed,1);
  mode='ambiguous';assert.deepEqual(await send(),{status:'manual'});assert.equal(clicked,1);

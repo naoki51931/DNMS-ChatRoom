@@ -44,9 +44,11 @@ async function dial(url){
 }
 chrome.runtime.onMessageExternal.addListener((message,sender,respond)=>{
  let origin;try{origin=new URL(sender.url).origin;}catch{return false;}
- if(!allowed.has(origin)||message?.action!=='dnms-x-audio-call')return false;
+ if(!allowed.has(origin))return false;
+ if(message?.action==='dnms-x-call-ping'){respond({status:'ready',version:chrome.runtime.getManifest().version});return false;}
+ if(message?.action!=='dnms-x-audio-call')return false;
  if(active){respond({status:'busy'});return false;}
  active=true;
- dial(message.url).then(respond,()=>respond({status:'unknown'})).finally(()=>{active=false;});
+ dial(message.url).then(respond,e=>{console.warn('[DNMS X call]',e);respond({status:'unknown',reason:'browser-error'});}).finally(()=>{active=false;});
  return true;
 });
