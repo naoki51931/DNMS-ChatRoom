@@ -6,7 +6,7 @@ export function mountXOutgoing(panel:HTMLElement,form:HTMLElement,field:HTMLInpu
  const target=document.createElement('input');target.placeholder='相手のX DM URL（空欄なら開いているXチャット）';target.setAttribute('aria-label','X通話相手');target.autocomplete='off';
  const dial=document.createElement('button');dial.type='button';dial.textContent='📞 X音声通話を発信';dial.style.backgroundColor='#15803d';dial.style.color='#ffffff';dial.style.borderColor='#166534';
  const manual=document.createElement('button');manual.type='button';manual.textContent='Xで相手を開く（手動発信）';
- const connected=document.createElement('button');connected.type='button';connected.textContent='X接続済み・奈央の会話開始';
+ const connected=document.createElement('button');connected.type='button';connected.textContent='X接続済み・奈央の会話開始';connected.style.backgroundColor='#15803d';connected.style.color='#ffffff';connected.style.borderColor='#166534';
  const diagnose=document.createElement('button');diagnose.type='button';diagnose.textContent='拡張機能接続テスト（発信しない）';
  const hint=document.createElement('p');hint.textContent='Xで相手のチャットを開いてから、宛先を空欄のまま発信できます（Xチャットタブは1つにしてください）。接続後に会話開始を押してください。';
  const picker=document.createElement('div');picker.style.cssText='position:relative;min-width:0;width:100%';
