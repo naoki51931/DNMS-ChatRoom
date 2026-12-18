@@ -24,7 +24,7 @@ export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,
  const oneCable=document.createElement('input');oneCable.type='checkbox';oneCable.checked=true;
  const oneCableLabel=document.createElement('label');oneCableLabel.append(oneCable,document.createTextNode(' LINE/X：VB-CABLE 1本・通話中だけ自動切替'));
  const channel=document.createElement('select');for(const [value,label] of [['line','LINE'],['x','X（PC）']]){const option=document.createElement('option');option.value=value;option.textContent=label;channel.append(option);}
- const test=document.createElement('button');test.type='button';test.textContent='テスト通話（PCマイク・スピーカー）';
+ const test=document.createElement('button');test.type='button';test.textContent='テスト通話（PCマイク・スピーカー）';test.style.backgroundColor='#15803d';test.style.color='#ffffff';test.style.borderColor='#166534';
  type Rec=PushRecognizer;
  const w=window as unknown as {SpeechRecognition?:new()=>Rec;webkitSpeechRecognition?:new()=>Rec};
  let testRec:Rec|undefined,testMode=false;
