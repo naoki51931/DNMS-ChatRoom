@@ -177,6 +177,11 @@ def serve():
                         if not config:raise RuntimeError("DNMS_CAPTURE_FAILED")
                         model,_=config;engine=[sys.executable,str(Path(__file__).with_name("python_stt.py"))]
                         endpoint=route.ping(data["route_id"])
+                    if data.get("pc_test") is True and data.get("external") is not True:
+                        config=read_config()
+                        if not config:raise RuntimeError("DNMS_CAPTURE_FAILED")
+                        model,_=config;engine=[sys.executable,str(Path(__file__).with_name("python_stt.py"))]
+                        endpoint="DNMS_PC_MIC"
                     if not engine or not model: raise RuntimeError("Missing engine/model")
                     with tempfile.TemporaryDirectory() as folder:
                         pcm=str(Path(folder)/"capture.pcm")
