@@ -114,6 +114,16 @@ export async function checkCableOutput(requestLabels=false,signal?:AbortSignal){
   return chosen.deviceId;
  }finally{stream?.getTracks().forEach(track=>track.stop());}
 }
+export async function usePcOutput(signal:AbortSignal){
+ const list=await listVoiceOutputs();
+ const physical=list.filter(d=>!['default','communications'].includes(d.deviceId)&&!/CABLE|VB-Audio|Voicemeeter|virtual/i.test(d.label));
+ const device=physical.find(d=>/Realtek/i.test(d.label))??physical.find(d=>/スピーカー|Speakers?|Headphones/i.test(d.label));
+ const id=device?.deviceId??'default';
+ await verifyOutput(id);signal.throwIfAborted();
+ const chosen={id,signal};temporaryOutput=chosen;
+ signal.addEventListener('abort',()=>{if(temporaryOutput===chosen)temporaryOutput=undefined;},{once:true});
+ callLog('PCテスト音声出力',device?'物理スピーカー':'システム既定');
+}
 export async function useCableOutput(signal:AbortSignal){
  const id=await checkCableOutput(true,signal);signal.throwIfAborted();const chosen={id,signal};temporaryOutput=chosen;
  signal.addEventListener('abort',()=>{if(temporaryOutput===chosen)temporaryOutput=undefined;},{once:true});
