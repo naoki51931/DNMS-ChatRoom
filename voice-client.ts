@@ -154,7 +154,7 @@ export async function playPreparedVoice(blob:Blob,signal:AbortSignal){
   if(sink){const routed=audio as HTMLAudioElement & {setSinkId?:(id:string)=>Promise<void>};if(!routed.setSinkId)throw Error('出力先指定非対応');await routed.setSinkId(sink);}
   controller.signal.throwIfAborted();
   const done=new Promise<boolean>(resolve=>{audio.onended=()=>resolve(true);audio.onerror=audio.onpause=()=>resolve(false);controller.signal.addEventListener('abort',()=>{audio.pause();resolve(false);},{once:true});timer=setTimeout(()=>{resolve(false);audio.pause();},180000);});
-  markVoiceEcho(...(clipText.get(blob)??[]));await setAcousticReference(blob,audio).catch(console.warn);controller.signal.throwIfAborted();await audio.play();callLog('音声再生開始');const complete=await done;if(complete)callLog('音声再生終了');else if(!controller.signal.aborted){callLog('音声再生失敗',audio.error?'MediaError '+audio.error.code:'再生中断・タイムアウト');throw Error('通話音声再生失敗');}else callLog('音声再生停止');
+  markVoiceEcho(...(clipText.get(blob)??[]));await setAcousticReference(blob,audio).catch(console.warn);controller.signal.throwIfAborted();await audio.play();callLog('音声再生開始');const complete=await done;if(complete)callLog('音声再生終了');else if(!controller.signal.aborted){callLog('音声再生失敗',audio.error?'MediaError '+audio.error.code:'再生中断・タイムアウト');throw Error('通話音声再生失敗');}else callLog('音声再生停止');return complete;
  }catch(e){callLog('音声出力エラー',callErrorKind(e));throw e;}finally{if(acousticRef?.audio===audio)acousticRef=undefined;echoUntil=Date.now()+1500;preparedActive=false;clearTimeout(timer);signal.removeEventListener('abort',abort);audio.pause();URL.revokeObjectURL(url);if(current===audio)current=undefined;if(pending===controller)pending=undefined;}
 }
 

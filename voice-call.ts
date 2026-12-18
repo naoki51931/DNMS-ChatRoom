@@ -1,8 +1,9 @@
+import type {CallSource} from './voice-transcript.ts';
 import {createPushRecognition,type PushRecognizer} from './voice-ptt.ts';
 import {createBargeMonitor} from './voice-barge.ts';
 import {callLog,callLogText,onCallLog,callErrorKind} from './voice-call-log.ts';
 import {prepareVoice,playPreparedVoice,stopVoice,chooseVoiceOutput,hasVoiceOutput,filterVoiceEcho,markVoiceEcho,monitorAcousticEcho,isAcousticEcho,warmCallThinking,beginCallThinking} from './voice-client.ts';
-export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,signal:AbortSignal,remember:boolean)=>Promise<void>){
+export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,signal:AbortSignal,remember:boolean,source:CallSource)=>Promise<void>,recordGreeting?:(text:string,clip:Blob,source:CallSource)=>void){
  const panel=document.createElement('details'),title=document.createElement('summary');
  title.textContent='音声通話（試験版）';
  const token='local';
@@ -35,6 +36,7 @@ export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,
  const clearAck=()=>{clearTimeout(ackTimer);if(ack){speechSynthesis.cancel();ack=undefined;}};
  let captureId:string|undefined;
  let monitor:Awaited<ReturnType<typeof createBargeMonitor>>|undefined;
+ const source=():CallSource=>external.checked?(channel.value==='x'?'x':'line'):'chatroom';
  let session:AbortController|undefined,turn:AbortController|undefined,busy=false,externalReady=false;
  interrupt.onclick=()=>{if(!turn)return;turn.abort();stopVoice();status.textContent='返答中断';};
  function refresh(){test.disabled=!!session||busy;pushMode.disabled=!!session||busy||external.checked;external.disabled=!!session||busy;channel.disabled=!!session||busy||!external.checked;barge.disabled=!!session||busy||pushMode.checked;interrupt.disabled=!turn||turn.signal.aborted;consent.disabled=!!session||busy;auto.disabled=!!session||busy||pushMode.checked;handsfree.disabled=!!session||busy||pushMode.checked;listen.disabled=!session||busy||testMode||pushMode.checked||(external.checked&&!externalReady);push.disabled=!session||!pushMode.checked||external.checked||!getRecognizer()||!!queuedSpeech;start.disabled=!!session||busy;end.disabled=!session;send.disabled=!session||busy||testMode||!!ptt;input.disabled=!session;}
@@ -44,7 +46,7 @@ export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,
   // Confirm the configured route by playing a greeting even before STT setup.
   status.textContent='奈央の挨拶を再生中';callLog('挨拶の音声合成開始');
   const greeting='もしもし、AIの奈央だよ。聞こえる？';const clip=await prepareVoice(greeting,token,1,'Neutral',s.signal,greeting);
-  await playPreparedVoice(clip,s.signal);s.signal.throwIfAborted();callLog('挨拶再生完了');
+  const greetingPlayed=await playPreparedVoice(clip,s.signal);s.signal.throwIfAborted();if(greetingPlayed&&consent.checked)recordGreeting?.(greeting,clip,source());callLog('挨拶再生完了');
   status.textContent='相手の音声入力を確認中';callLog('外部音声認識の検査開始');
   const res=await fetch('/__dnms/voice/control/external-check',{method:'POST',headers:{'Content-Type':'application/json','x-dnms-voice':'1'},body:JSON.stringify({channel:channel.value}),signal:s.signal});
   callLog('外部音声認識の検査 HTTP',String(res.status));
@@ -52,7 +54,7 @@ export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,
   externalReady=true;callLog('外部音声認識 OK');status.textContent='相手の発話待ち';
  }catch(e){if(session===s&&!s.signal.aborted){callLog('外部通話準備失敗',callErrorKind(e));status.textContent=String(e)+'（通話終了後に設定を確認）';session=undefined;s.abort();}return;}finally{busy=false;refresh();}if(session!==s)return;}if(!pushMode.checked&&barge.checked){try{const m=await createBargeMonitor(()=>interrupt.click(),s.signal);if(session!==s){m.close();return;}monitor=m;}catch(e){if(session===s){session=undefined;s.abort();status.textContent=String(e);refresh();}return;}}if(session===s){warmThinking(s);if(!pushMode.checked&&(auto.checked||handsfree.checked))void loop(s);}};
  end.onclick=()=>{callLog('通話終了');externalReady=false;cancelPush();clearAck();queuedSpeech='';testMode=false;testRec?.abort();testRec=undefined;if(captureId){void fetch('/__dnms/voice/control/cancel',{method:'POST',headers:{'Content-Type':'application/json','x-dnms-voice':'1'},body:JSON.stringify({capture_id:captureId}),signal:AbortSignal.timeout(5000)}).catch(console.warn);}monitor?.close();monitor=undefined;session?.abort();turn?.abort();session=undefined;stopVoice();status.textContent='通話終了';refresh();};
- async function sendTurn(){const s=session,text=input.value.trim();if(!s||busy||ptt||!text)return;clearAck();busy=true;const t=new AbortController();turn=t;monitor?.arm(true);const cancel=()=>t.abort();s.signal.addEventListener('abort',cancel,{once:true});refresh();status.textContent='応答待ち';callLog('AI応答開始','入力 '+text.length+' 文字');const cancelThinking=beginCallThinking(t.signal,()=>thinkingClip,!external.checked);try{await reply(text,token,t.signal,consent.checked);callLog(t.signal.aborted?'AI応答中断':'AI応答・音声処理完了');if(session===s&&!ptt&&!queuedSpeech){input.value='';status.textContent=t.signal.aborted?'返答中断':'応答完了';}}catch(e){callLog('AI応答失敗',callErrorKind(e));if(session===s&&!ptt&&!queuedSpeech)status.textContent=t.signal.aborted?'返答中断':String(e);}finally{cancelThinking();monitor?.arm(false);s.signal.removeEventListener('abort',cancel);if(turn===t)turn=undefined;if(t.signal.aborted&&session===s&&!testMode&&!ptt&&!queuedSpeech)input.value='';busy=false;refresh();if((testMode||pushMode.checked)&&session===s&&!ptt&&queuedSpeech){input.value=queuedSpeech;queuedSpeech='';void sendTurn();}}}
+ async function sendTurn(){const s=session,text=input.value.trim();if(!s||busy||ptt||!text)return;clearAck();busy=true;const t=new AbortController();turn=t;monitor?.arm(true);const cancel=()=>t.abort();s.signal.addEventListener('abort',cancel,{once:true});refresh();status.textContent='応答待ち';callLog('AI応答開始','入力 '+text.length+' 文字');const cancelThinking=beginCallThinking(t.signal,()=>thinkingClip,!external.checked);try{await reply(text,token,t.signal,consent.checked,source());callLog(t.signal.aborted?'AI応答中断':'AI応答・音声処理完了');if(session===s&&!ptt&&!queuedSpeech){input.value='';status.textContent=t.signal.aborted?'返答中断':'応答完了';}}catch(e){callLog('AI応答失敗',callErrorKind(e));if(session===s&&!ptt&&!queuedSpeech){if(external.checked&&consent.checked)input.value='';status.textContent=t.signal.aborted?'返答中断':String(e);}}finally{cancelThinking();monitor?.arm(false);s.signal.removeEventListener('abort',cancel);if(turn===t)turn=undefined;if(t.signal.aborted&&session===s&&!testMode&&!ptt&&!queuedSpeech)input.value='';busy=false;refresh();if((testMode||pushMode.checked)&&session===s&&!ptt&&queuedSpeech){input.value=queuedSpeech;queuedSpeech='';void sendTurn();}}}
  send.onclick=()=>{void sendTurn();};
  function beginPush(owner:string){
   const s=session,Ctor=getRecognizer();
@@ -88,13 +90,13 @@ export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,
  document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelPush();});
  async function capture(){const s=session;if(!s||busy)return;busy=true;const id=crypto.randomUUID();captureId=id;refresh();stopVoice();status.textContent='発話待ち・認識中';callLog('相手の音声認識開始');try{const res=await fetch('/__dnms/voice/control/listen',{method:'POST',headers:{'Content-Type':'application/json','x-dnms-voice':'1'},body:JSON.stringify({capture_id:id,endpoint_detection:true,external:external.checked,channel:external.checked?channel.value:'chatroom'}),signal:s.signal});callLog('音声認識 HTTP',String(res.status));if(!res.ok)throw Error('音声認識 HTTP '+res.status+': '+(await res.text()).slice(0,300));const data=await res.json();if(session===s){if(typeof data.text!=='string')throw Error('認識結果が不正です');input.value=external.checked?filterVoiceEcho(data.text):data.text;callLog(input.value.trim()?'音声認識成功':'発話未検出',String(input.value.length)+' 文字');status.textContent='認識完了・確認して送信';}}catch(e){callLog('音声認識失敗',callErrorKind(e));if(session===s)status.textContent=String(e);}finally{if(captureId===id)captureId=undefined;busy=false;refresh();}}
  listen.onclick=()=>{void capture();};
- async function loop(s:AbortController){while(session===s&&!s.signal.aborted){if(!busy&&!input.value.trim()){await capture();if(session!==s)return;if(String(status.textContent)!=='認識完了・確認して送信')return;if(handsfree.checked&&input.value.trim()){await sendTurn();if(session!==s||!['応答完了','返答中断'].includes(String(status.textContent)))return;}}await new Promise<void>(resolve=>setTimeout(resolve,500));}}
+ async function loop(s:AbortController){while(session===s&&!s.signal.aborted){if(!busy&&!input.value.trim()){await capture();if(session!==s)return;if(String(status.textContent)!=='認識完了・確認して送信')return;if(handsfree.checked&&input.value.trim()){await sendTurn();if(session!==s)return;if(!['応答完了','返答中断'].includes(String(status.textContent))&&!(external.checked&&consent.checked&&!input.value.trim()))return;}}await new Promise<void>(resolve=>setTimeout(resolve,500));}}
  test.onclick=()=>{
  if(session||busy)return;
  const Ctor=w.SpeechRecognition??w.webkitSpeechRecognition;
  if(!Ctor){status.textContent='ブラウザ音声認識非対応';return;}
  if(!confirm('PCマイクを使用します。音声認識はブラウザ提供元のサービスに送信される場合があります。開始しますか？'))return;
- external.checked=false;consent.checked=true;testMode=true;session=new AbortController();const s=session;refresh();warmThinking(s);if(pushMode.checked){status.textContent='プッシュ通話：ボタンを押して話す';return;}void monitorAcousticEcho(s.signal).catch(e=>console.warn('[DNMS voice] 音響照合非対応',e));
+ external.checked=false;testMode=true;session=new AbortController();const s=session;refresh();warmThinking(s);if(pushMode.checked){status.textContent='プッシュ通話：ボタンを押して話す';return;}void monitorAcousticEcho(s.signal).catch(e=>console.warn('[DNMS voice] 音響照合非対応',e));
  const next=()=>{
  if(!testMode||session!==s||s.signal.aborted)return;
  const r=new Ctor();testRec=r;r.lang='ja-JP';r.continuous=true;r.interimResults=true;
