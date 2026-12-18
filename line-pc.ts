@@ -28,6 +28,7 @@ export function mountLinePC(host:HTMLElement,voice:LineVoiceControls){
    report('LINEの起動を要求しました。LINE画面で相手を確認して発信・応答してください。');
   }).catch(()=>report('LINEの起動を確認できません。WindowsのスタートメニューからLINEを開いてください。')).finally(()=>{launch.disabled=false;});
  });
+ launch.style.backgroundColor='#15803d';launch.style.color='#ffffff';launch.style.borderColor='#166534';
  const output=button('LINE音声出力先設定',()=>{
   if(output.disabled)return;output.disabled=true;report('音声出力先を確認中…');
   void voice.output().then(report,e=>report(String(e))).finally(()=>{output.disabled=false;});
