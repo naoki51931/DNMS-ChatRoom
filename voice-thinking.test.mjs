@@ -27,3 +27,22 @@ test('external or configured output does not use unrouted fallback',async()=>{
  globalThis.localStorage={getItem:()=> 'configured'};
  const a=new AbortController();const close=beginCallThinking(a.signal,()=>undefined,true);await delay(700);await finishCallThinking(a.signal);close();assert.equal(spoken.length,2);
 });
+
+test('external calls preload acknowledgement before automatic listening',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const source=await readFile(new URL('./voice-call.ts',import.meta.url),'utf8');
+ const preload=source.indexOf('thinkingClip=await warmCallThinking(s.signal)');
+ assert.ok(preload>=0);
+ const startLoop=source.indexOf('void loop(s)',preload);
+ assert.ok(startLoop>preload);
+ assert.match(source.slice(preload,startLoop),/session!==s\|\|s\.signal\.aborted/);
+ assert.match(source,/beginCallThinking\(t\.signal,\(\)=>thinkingClip,!external\.checked\)/);
+});
+test('LINE and X both use the external acknowledgement preparation path',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const source=await readFile(new URL('./voice-call.ts',import.meta.url),'utf8');
+ assert.match(source,/external\.checked=true;channel\.value=kind/);
+ assert.match(source,/connectExternal\('x'\)/);
+ assert.match(source,/connectExternal\('line',manual\)/);
+ assert.match(source,/if\(external\.checked\)\{status\.textContent='待機音声を準備中'/);
+});
