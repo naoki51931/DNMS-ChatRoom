@@ -48,7 +48,12 @@ def serve():
                     try:
                         stdout,stderr=proc.communicate(timeout=min(.1,remaining))
                         if event.is_set(): raise InterruptedError('Capture cancelled')
-                        if proc.returncode: raise RuntimeError('Capture failed')
+                        if proc.returncode:
+                            diagnostic=stderr.decode('utf-8',errors='replace')
+                            for code in ('DNMS_CAPTURE_OPEN_FAILED','DNMS_CAPTURE_READ_FAILED','DNMS_CAPTURE_OVERFLOW'):
+                                if 'DNMS Python STT: RuntimeError '+code in diagnostic.splitlines():
+                                    raise RuntimeError(code)
+                            raise RuntimeError('DNMS_CAPTURE_FAILED')
                         return stdout
                     except subprocess.TimeoutExpired: pass
             finally:
@@ -143,7 +148,9 @@ def serve():
                         if Path(pcm).stat().st_size==0:
                             self.reply(200,b'{"text":""}',"application/json")
                             return
-                        result=worker.transcribe(engine,model,pcm,event)
+                        try: result=worker.transcribe(engine,model,pcm,event)
+                        except InterruptedError: raise
+                        except Exception: raise RuntimeError("DNMS_WHISPER_FAILED") from None
                     self.reply(200,json.dumps({"text":result.decode("utf-8").strip()},ensure_ascii=False).encode("utf-8"),"application/json; charset=utf-8")
                     return
                 original=data["text"]
@@ -156,8 +163,13 @@ def serve():
                 self.reply(409,b"Capture cancelled")
             except (ValueError,KeyError,TypeError):
                 self.reply(400,b"Invalid request")
-            except Exception:
-                self.reply(502,b"Voice engine unavailable")
+            except Exception as exc:
+                if self.path=="/listen":
+                    codes={"DNMS_CAPTURE_OPEN_FAILED","DNMS_CAPTURE_READ_FAILED","DNMS_CAPTURE_OVERFLOW","DNMS_CAPTURE_FAILED","DNMS_WHISPER_FAILED"}
+                    code=str(exc) if str(exc) in codes else ("DNMS_CAPTURE_TIMEOUT" if isinstance(exc,TimeoutError) else "DNMS_LISTEN_FAILED")
+                    print("[DNMS voice bridge] "+code,flush=True)
+                    self.reply(502,code.encode())
+                else: self.reply(502,b"Voice engine unavailable")
             finally:
                 operation.release()
     ThreadingHTTPServer(("127.0.0.1",8765),Handler).serve_forever()

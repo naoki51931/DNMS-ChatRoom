@@ -24,23 +24,41 @@ def devices(sd):
     apis=sd.query_hostapis()
     return [(i,{"name":v["name"],"hostapi":apis[v["hostapi"]]["name"]}) for i,v in enumerate(sd.query_devices()) if v["max_input_channels"]>0]
 
-def resolve_device(sd,endpoint):
+def input_formats(sd,endpoint):
     identity=json.loads(endpoint)
     matches=[i for i,d in devices(sd) if d==identity]
     if len(matches)!=1:
         raise RuntimeError("Configured input is missing or ambiguous; rerun setup")
     i=matches[0]
     info=sd.query_devices(i)
-    for rate in dict.fromkeys([16000,int(info["default_samplerate"])]):
-        for channels in [1,2]:
+    # WASAPI shared mode is most reliable at the endpoint native mix rate.
+    wasapi="WASAPI" in identity["hostapi"]
+    rates=[int(info["default_samplerate"]),16000] if wasapi else [16000,int(info["default_samplerate"])]
+    for rate in dict.fromkeys(rates):
+        for channels in ([2,1] if wasapi else [1,2]):
             if channels>info["max_input_channels"]:
                 continue
             try:
                 sd.check_input_settings(device=i,channels=channels,dtype="float32",samplerate=rate)
-                return i,rate,channels
+                yield i,rate,channels
             except (ValueError,sd.PortAudioError):
                 pass
-    raise RuntimeError("Unsupported input format")
+
+def resolve_device(sd,endpoint):
+    try: return next(input_formats(sd,endpoint))
+    except StopIteration: raise RuntimeError("Unsupported input format") from None
+
+def open_input(sd,endpoint):
+    for i,rate,channels in input_formats(sd,endpoint):
+        stream=None
+        try:
+            # Let PortAudio choose its host buffer size; read fixed-size chunks instead.
+            stream=sd.InputStream(device=i,samplerate=rate,channels=channels,dtype="float32",blocksize=0,latency="high")
+            stream.start()
+            return stream,rate
+        except (ValueError,sd.PortAudioError):
+            if stream is not None: stream.close()
+    raise RuntimeError("DNMS_CAPTURE_OPEN_FAILED")
 
 def load_model(path):
     from faster_whisper import WhisperModel
@@ -71,17 +89,20 @@ def setup():
 def record(path,seconds,endpoint,detect):
     import sounddevice as sd
     import numpy as np
-    i,rate,channels=resolve_device(sd,endpoint)
+    stream,rate=open_input(sd,endpoint)
     frames=max(1,round(rate*.03))
     blocks=collections.deque(maxlen=9)
     collected=[]
     started=False
     quiet=0
     count=max(1,round(seconds*rate/frames))
-    with sd.InputStream(device=i,samplerate=rate,channels=channels,dtype="float32",blocksize=frames) as stream:
+    consecutive_overflows=0
+    try:
         for _ in range(count):
-            data,overflow=stream.read(frames)
-            if overflow: raise RuntimeError("Capture overflow")
+            try: data,overflow=stream.read(frames)
+            except sd.PortAudioError: raise RuntimeError("DNMS_CAPTURE_READ_FAILED") from None
+            consecutive_overflows=consecutive_overflows+1 if overflow else 0
+            if consecutive_overflows>=5: raise RuntimeError("DNMS_CAPTURE_OVERFLOW")
             mono=data.mean(axis=1)
             if not detect:
                 collected.append(mono);continue
@@ -95,6 +116,8 @@ def record(path,seconds,endpoint,detect):
             collected.append(mono)
             quiet=0 if loud else quiet+1
             if quiet>=20: break
+    finally:
+        stream.close()
     if not collected:
         Path(path).write_bytes(b"");return
     samples=np.concatenate(collected)

@@ -135,3 +135,20 @@ test('LINE connection test checks synthesis and input without opening a call or 
   assert.match(controls.end(),/開始されていません/);
  }finally{globalThis.fetch=origFetch;}
 });
+
+ test('LINE capture 502 logs a safe diagnostic and allows reconnect',async()=>{
+ const original=globalThis.fetch;let captures=0;
+ globalThis.fetch=async url=>{
+ if(url.endsWith('/speak'))return new Response(new Uint8Array(100),{headers:{'Content-Type':'audio/wav'}});
+ if(url.endsWith('/external-check'))return Response.json({configured:true});
+ if(url.endsWith('/listen')){captures++;return new Response('DNMS_CAPTURE_OPEN_FAILED',{status:502});}
+ throw Error('Unexpected request');
+ };
+ const host=new Elem();const controls=mountVoiceCall(host,async()=>{throw Error('Unexpected AI call');});
+ try{
+ controls.connect(false);
+ for(let i=0;i<100&&!callLogText().includes('外部通話停止');i++)await new Promise(r=>setTimeout(r,5));
+ assert.match(callLogText(),/音声認識エラー詳細.*DNMS_CAPTURE_OPEN_FAILED/);
+ assert.equal(captures,1);assert.match(controls.connect(true),/音声経路を準備中/);
+ }finally{host.panel.children.find(e=>e?.textContent==='通話終了')?.click();globalThis.fetch=original;}
+ });
