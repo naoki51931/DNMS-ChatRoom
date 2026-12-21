@@ -11,5 +11,5 @@ type Lease={lease:string;until:number;remaining:number;level:string};
 export async function callLease(channel:string,operator:string,body:{code:string}|{lease:string},signal:AbortSignal):Promise<Lease>{
  const r=await fetch(api+('code'in body?'/call-admit':'/call-renew'),{method:'POST',headers:{Authorization:'Bearer '+operator,'Content-Type':'application/json'},body:JSON.stringify({channel,...body}),signal});
  if(!r.ok)throw Error('通話認証・利用枠確認失敗 HTTP '+r.status);
- const d=await r.json();if(typeof d.lease!=='string'||!Number.isFinite(d.until)||d.until<=Date.now()||!Number.isFinite(d.remaining))throw Error('通話許可応答不正');return d;
+ const d=await r.json();if(typeof d.lease!=='string'||!d.lease.trim()||!Number.isFinite(d.until)||d.until<=Date.now()||d.until>Date.now()+65000||!Number.isSafeInteger(d.remaining)||d.remaining<=0||!Object.hasOwn({free:300,basic:1800,standard:7200,premium:18000,business:90000},d.level)||d.remaining>({free:300,basic:1800,standard:7200,premium:18000,business:90000} as Record<string,number>)[d.level]||('lease'in body&&d.lease!==body.lease))throw Error('通話許可応答不正');return d;
 }
