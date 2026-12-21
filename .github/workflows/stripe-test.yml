@@ -1,0 +1,30 @@
+name: Stripe sandbox tests
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'voucher-worker/**'
+      - '.github/workflows/stripe-test.yml'
+  schedule:
+    - cron: '0 12 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: stripe-sandbox
+  cancel-in-progress: false
+jobs:
+  sandbox:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      STRIPE_TEST_KEY: ${{ secrets.STRIPE_TEST_KEY }}
+      STRIPE_PRICE_BASIC: ${{ secrets.STRIPE_PRICE_BASIC }}
+      STRIPE_PRICE_STANDARD: ${{ secrets.STRIPE_PRICE_STANDARD }}
+      STRIPE_PRICE_PREMIUM: ${{ secrets.STRIPE_PRICE_PREMIUM }}
+      STRIPE_PRICE_BUSINESS: ${{ secrets.STRIPE_PRICE_BUSINESS }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test voucher-worker/stripe-sandbox.test.mjs
