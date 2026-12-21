@@ -1,3 +1,4 @@
+import {mountCallCode} from './external-call-billing';
 import {mountRemoteVoice} from './remote-voice';
 import {archiveTexts} from './voice-archive';
 import {readingFor,migrateReadings,editReading,regenerateReading,editReadingDictionary} from './voice-reading';
@@ -785,3 +786,5 @@ window.addEventListener('dnms-account-usage',()=>{if(billingDialog.open)void bil
 window.addEventListener('dnms-billing-limit',()=>{billingLimitLink.hidden=false;billingLimitLink.style.display='block';billingLimitLink.textContent='AI利用枠の上限または利用額確認待ちです。料金プランを確認してください';});
 
 mountRemoteVoice(el('form'));
+
+mountCallCode(el('form'));
