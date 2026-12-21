@@ -3,11 +3,39 @@ $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 Write-Host '[INIT] DNMS startup' -ForegroundColor Cyan
 $env:PYTHONUNBUFFERED = '1'
-if (!$env:DNMS_VOICE_AGENT_TOKEN) {
-    $secret = Read-Host "Voice Agent Token" -AsSecureString
-    $env:DNMS_VOICE_AGENT_TOKEN = [System.Net.NetworkCredential]::new('', $secret).Password
+$secretPath = Join-Path $PSScriptRoot 'config\secrets.local.json'
+$names = @('DNMS_VOICE_AGENT_TOKEN','DNMS_CALL_OPERATOR_TOKEN')
+$values = @{}
+if (Test-Path -LiteralPath $secretPath) {
+    try { $saved = Get-Content -LiteralPath $secretPath -Raw | ConvertFrom-Json } catch { throw 'Invalid local secrets JSON' }
+    foreach ($name in $names) {
+        $encrypted = $saved.$name
+        if ($encrypted -is [string] -and $encrypted) {
+            try { $values[$name] = [System.Net.NetworkCredential]::new('', (ConvertTo-SecureString $encrypted)).Password } catch { throw "Cannot decrypt $name for this Windows user" }
+        }
+    }
 }
-if (!$env:DNMS_VOICE_AGENT_TOKEN) { throw "Voice Agent Token required" }
+$changed = !(Test-Path -LiteralPath $secretPath)
+foreach ($name in $names) {
+    $existing = [Environment]::GetEnvironmentVariable($name,'Process')
+    if ($existing) { if ($values[$name] -ne $existing) { $changed = $true }; $values[$name] = $existing }
+    if (!$values[$name]) {
+        $secret = Read-Host $name -AsSecureString
+        $values[$name] = [System.Net.NetworkCredential]::new('', $secret).Password
+        $changed = $true
+    }
+    if (!$values[$name]) { throw "$name required" }
+    [Environment]::SetEnvironmentVariable($name,$values[$name],'Process')
+}
+if ($changed) {
+    New-Item -ItemType Directory -Force (Split-Path $secretPath -Parent) | Out-Null
+    $encryptedValues = @{}
+    foreach ($name in $names) { $encryptedValues[$name] = ConvertFrom-SecureString (ConvertTo-SecureString $values[$name] -AsPlainText -Force) }
+    $temp = $secretPath + '.tmp'
+    $encryptedValues | ConvertTo-Json | Set-Content -LiteralPath $temp -Encoding UTF8
+    Move-Item -LiteralPath $temp -Destination $secretPath -Force
+}
+Write-Host '[READY] Local encrypted secrets loaded' -ForegroundColor Green
 $python = (Get-Command python.exe).Source
 $node = (Get-Command node.exe).Source
 $conda = $env:CONDA_EXE
