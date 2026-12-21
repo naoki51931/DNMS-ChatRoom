@@ -121,6 +121,7 @@ async function billingAccount(req,store,env){
  }
  const live=env.BILLING_STRIPE_MODE==='live';
  const stripeReady=typeof env.STRIPE_SECRET_KEY==='string'&&(live?/^(?:sk|rk)_live_/.test(env.STRIPE_SECRET_KEY):/^sk_test_/.test(env.STRIPE_SECRET_KEY));
+ const adminBusiness=email=>typeof email==='string'&&email==='naoki.xyz.ueda.xyz.5@gmail.com';
  const customerKey=id=>(live?'customer-live:':'customer:')+id;
  if(path.endsWith('/call-admit')||path.endsWith('/call-renew')){
   if(req.method!=='POST'||!env.DNMS_CALL_OPERATOR_TOKEN||req.headers.get('Authorization')!=='Bearer '+env.DNMS_CALL_OPERATOR_TOKEN)return json({},403);
@@ -133,9 +134,9 @@ async function billingAccount(req,store,env){
    const record=await store.get(key);
    if(!record||record.expires<=now||record.channel!==d.channel)return json({error:'認証期限切れ'},403);
    const customer=await store.get(customerKey(record.id))||{};
-   let level='free';
+   let level=adminBusiness(record.email)?'business':'free';
    const prices={basic:env.STRIPE_PRICE_BASIC,standard:env.STRIPE_PRICE_STANDARD,premium:env.STRIPE_PRICE_PREMIUM,business:env.STRIPE_PRICE_BUSINESS};
-   if(customer.stripeId){
+   if(level!=='business'&&customer.stripeId){
     if(!stripeReady)return json({},503);
     const res=await fetch('https://api.stripe.com/v1/subscriptions?customer='+encodeURIComponent(customer.stripeId)+'&status=all&limit=100',{headers:{Authorization:'Bearer '+env.STRIPE_SECRET_KEY}});
     if(!res.ok)return json({},503);const data=await res.json();if(data.has_more)return json({},503);
@@ -150,7 +151,7 @@ async function billingAccount(req,store,env){
     const used=await tx.get(usage)||0;if(used>=limit)return json({error:'通話枠終了'},402);
     const seconds=Math.min(60,limit-used),until=Date.now()+seconds*1000,remaining=limit-used;
     await tx.put(usage,used+seconds);if(admit)await tx.delete(key);
-    await tx.put(leaseKey,{id:record.id,channel:d.channel,until,remaining,expires:until+15000});
+    await tx.put(leaseKey,{id:record.id,email:record.email,channel:d.channel,until,remaining,expires:until+15000});
     return json({lease,until,remaining,level});
    });
   }catch{return json({},503);}
@@ -184,6 +185,7 @@ async function billingAccount(req,store,env){
  const plans={basic:env.STRIPE_PRICE_BASIC,standard:env.STRIPE_PRICE_STANDARD,premium:env.STRIPE_PRICE_PREMIUM,business:env.STRIPE_PRICE_BUSINESS};
  const ranks=['free','basic','standard','premium','business'];
  const entitlement=async()=>{
+  if(adminBusiness(session.email))return 'business';
   let level='free';
   if(customer.stripeId){
    const data=await stripe('subscriptions?customer='+encodeURIComponent(customer.stripeId)+'&status=all&limit=100');
@@ -195,7 +197,7 @@ async function billingAccount(req,store,env){
  if(path.endsWith('/voice-status')&&req.method==='GET'||path.endsWith('/voice-speak')&&req.method==='POST'||path.endsWith('/voice-demo')&&req.method==='POST'||path.endsWith('/voice-result')&&req.method==='POST'){
   const demo=path.endsWith('/voice-demo'),result=path.endsWith('/voice-result');
   const level=demo||result?'free':await entitlement(),limits={free:0,basic:1800,standard:7200,premium:18000,business:90000},limit=limits[level];
-  const unlimitedDemo=!!env.DNMS_UNLIMITED_DEMO_EMAIL&&session.email===env.DNMS_UNLIMITED_DEMO_EMAIL.trim().toLowerCase();
+  const unlimitedDemo=adminBusiness(session.email)||!!env.DNMS_UNLIMITED_DEMO_EMAIL&&session.email===env.DNMS_UNLIMITED_DEMO_EMAIL.trim().toLowerCase();
   const demoKey='voice-demo:'+session.id+':'+new Date(Date.now()+9*3600000).toISOString().slice(0,10);
   const month=new Date().toISOString().slice(0,7),usageKey='voice-usage:'+session.id+':'+month;
   const online=Date.now()-(await store.get('voice-heartbeat')||0)<20000;
@@ -233,7 +235,7 @@ async function billingAccount(req,store,env){
    const throttle='call-code-issued:'+session.id,now=Date.now();if((await tx.get(throttle)||0)>now-30000)return json({},429);
    const code=String(100000+crypto.getRandomValues(new Uint32Array(1))[0]%900000),key='call-code:'+await digest(code);
    const old=await tx.get(key);if(old&&old.expires>now)return json({},409);
-   await tx.put(key,{id:session.id,channel:d.channel,expires:now+300000});await tx.put(throttle,now);
+   await tx.put(key,{id:session.id,email:session.email,channel:d.channel,expires:now+300000});await tx.put(throttle,now);
    return json({code,expires:now+300000,level});
   });
  }
