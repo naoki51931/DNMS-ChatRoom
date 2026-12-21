@@ -46,5 +46,6 @@ export function mountLinePC(host:HTMLElement,voice:LineVoiceControls){
  button('LINE発話送信・奈央が返答（手動）',()=>report(voice.send()));
  button('LINE通話の発話欄・診断ログを表示',()=>report(voice.show()));
  button('LINE通話終了（奈央）',()=>report(voice.end()));
+ const billingLink=document.createElement('a');billingLink.href='#billing';billingLink.textContent='料金プラン・アップグレード';billingLink.style.cssText='display:block;margin:8px 0;text-decoration:underline';billingLink.onclick=e=>{e.preventDefault();window.dispatchEvent(new Event('dnms-open-billing'));};panel.append(billingLink);
  panel.append(status);host.before(log);host.before(panel);
 }
