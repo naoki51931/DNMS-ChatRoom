@@ -1,4 +1,4 @@
-param([string]$VoiceRoot = "$HOME\Style-Bert-VITS2", [string]$ModelDir = "", [string]$VoiceEnv = "sbv2")
+param([string]$VoiceRoot = "$HOME\Style-Bert-VITS2", [string]$ModelDir = "", [string]$VoiceEnv = "sbv2", [string]$SttEnv = "dnms-stt")
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 if (!$env:DNMS_VOICE_AGENT_TOKEN) {
@@ -8,6 +8,15 @@ if (!$env:DNMS_VOICE_AGENT_TOKEN) {
 if (!$env:DNMS_VOICE_AGENT_TOKEN) { throw "Voice Agent Token required" }
 $python = (Get-Command python.exe).Source
 $node = (Get-Command node.exe).Source
+$conda = $env:CONDA_EXE
+if (!$conda) { throw "Start from Anaconda PowerShell or set CONDA_EXE" }
+$sttPython = & $conda run -n $SttEnv python -c "import sys; print(sys.executable)"
+if ($LASTEXITCODE -ne 0) { throw "Cannot resolve Python in $SttEnv" }
+$env:DNMS_VOICE_PYTHON = ($sttPython | Select-Object -Last 1).Trim()
+if (!(Test-Path $env:DNMS_VOICE_PYTHON)) { throw "STT Python not found" }
+& $env:DNMS_VOICE_PYTHON (Join-Path $PSScriptRoot 'voice-agent/audio_route.py') --probe
+if ($LASTEXITCODE -ne 0) { throw "Audio route probe failed in $SttEnv" }
+Write-Host "[READY] Voice bridge Python: $env:DNMS_VOICE_PYTHON" -ForegroundColor Cyan
 $logDir = Join-Path $PSScriptRoot 'logs\start-all'
 New-Item -ItemType Directory -Force $logDir | Out-Null
 $services = @()
