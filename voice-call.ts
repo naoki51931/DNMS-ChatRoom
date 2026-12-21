@@ -1,4 +1,4 @@
-import {callLease} from './external-call-billing';
+import {callLease} from './external-call-billing.ts';
 import {runConversationLoop} from './voice-conversation.ts';
 import type {CallSource} from './voice-transcript.ts';
 import {createPushRecognition,type PushRecognizer} from './voice-ptt.ts';
@@ -174,12 +174,15 @@ export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,
  };
  output.onclick=()=>{void selectOutput();};void updateOutput();
  const check=document.createElement('button');check.type='button';check.textContent='音声モデル接続テスト';check.onclick=async()=>{if(session||busy)return;busy=true;refresh();try{const res=await fetch('/__dnms/voice/speak',{method:'POST',headers:{'Content-Type':'application/json','x-dnms-voice':'1'},body:JSON.stringify({text:'こんにちは。',speed:1}),signal:AbortSignal.timeout(195000)});if(!res.ok)throw Error('音声モデル接続 HTTP '+res.status);const data=await res.blob();status.textContent='音声合成成功: '+data.size+' bytes';}catch(e){status.textContent=String(e);}finally{busy=false;refresh();}};
+ const hearNao=document.createElement('button');hearNao.type='button';hearNao.textContent='🔊 奈央の声を聞く（PCスピーカー）';hearNao.style.cssText='display:block;width:100%;min-height:64px;margin:12px 0;padding:16px;font-size:20px;font-weight:bold;background:#15803d;color:white;border:1px solid #166534;border-radius:12px;';
+ const hearState=document.createElement('div');hearState.setAttribute('role','status');hearState.textContent='ノートPCの音声モデルからテスト音声を再生します。';
+ hearNao.onclick=async()=>{if(session||busy){hearState.textContent='通話を終了してから試してください。';return;}busy=true;hearNao.disabled=true;refresh();const controller=new AbortController();try{hearState.textContent='奈央の音声を生成中…';await usePcOutput(controller.signal);const clip=await prepareVoice('こんにちは、奈央だよ。私の声、聞こえてる？',token,1,'Neutral',controller.signal);hearState.textContent='奈央の声を再生中…';await playPreparedVoice(clip,controller.signal);hearState.textContent='再生完了。聞こえない場合はPCの音量を確認してください。';}catch(e){hearState.textContent='音声再生失敗：'+String(e)+'。PCの音声サーバーを確認してください。';}finally{controller.abort();busy=false;hearNao.disabled=false;refresh();}};
  const logs=document.createElement('details');logs.open=true;const logTitle=document.createElement('summary');logTitle.textContent='通話診断ログ（会話本文なし）';
  const logArea=document.createElement('textarea');logArea.readOnly=true;logArea.rows=7;logArea.style.cssText='width:100%;font:12px monospace;white-space:pre;';logArea.value=callLogText();
  onCallLog(()=>{logArea.value=callLogText();logArea.scrollTop=logArea.scrollHeight;});
  const copyLog=document.createElement('button');copyLog.type='button';copyLog.textContent='ログをコピー';copyLog.onclick=()=>{void navigator.clipboard.writeText(logArea.value).catch(()=>{logArea.focus();logArea.select();});};
  logs.append(logTitle,logArea,copyLog);
- panel.append(title,test,check,consentLabel,pushLabel,autoLabel,handsfreeLabel,bargeLabel,externalLabel,oneCableLabel,adminJoinLabel,channel,output,outputState,start,end,interrupt,listen,input,push,send,status,logs);host.before(panel);refresh();
+ panel.append(title,test,check,consentLabel,pushLabel,autoLabel,handsfreeLabel,bargeLabel,externalLabel,oneCableLabel,adminJoinLabel,channel,output,outputState,start,end,interrupt,listen,input,push,send,status,logs);host.before(hearNao,hearState,panel);refresh();
  const activeLine=()=>!!session&&external.checked&&channel.value==='line';
  const manualReady=()=>activeLine()&&externalReady&&!auto.checked&&!handsfree.checked&&!busy;
  return {
