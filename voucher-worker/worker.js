@@ -86,6 +86,7 @@ async function billingAccount(req,store,env){
  if(req.method==='OPTIONS')return new Response(null,{headers});
  try{
  const bearer=req.headers.get('Authorization')?.replace(/^Bearer /,'')||'';
+ if(path.endsWith('/config')&&req.method==='GET')return json({clientId:env.DNMS_GOOGLE_CLIENT_ID||'',testMode:true,ready:!!(env.STRIPE_SECRET_KEY?.startsWith('sk_test_')&&env.BILLING_RETURN_URL)});
  if(path.endsWith('/login')&&req.method==='POST'){
   // Google ID token supplied by Google Identity Services; validate audience and issuer.
   if(!env.DNMS_GOOGLE_CLIENT_ID)return json({error:'Google not configured'},503);
@@ -114,6 +115,11 @@ async function billingAccount(req,store,env){
   return json({level,testMode:true});
  }
  if(path.endsWith('/checkout')&&req.method==='POST'){
+  if(customer.pending&&customer.checkoutId){
+   const previous=await stripe('checkout/sessions/'+encodeURIComponent(customer.checkoutId));
+   if(previous.status==='open')return json({url:previous.url});
+   if(previous.status==='expired'||previous.status==='complete')await store.transaction(async tx=>{const c=await tx.get(key);if(c?.checkoutId===customer.checkoutId)await tx.put(key,{...c,pending:false,checkoutId:null});});
+  }
   const d=await req.json();if(!Object.hasOwn(plans,d.plan)||!plans[d.plan])return json({error:'Plan not configured'},503);
   if(!env.BILLING_RETURN_URL||!env.STRIPE_SECRET_KEY?.startsWith('sk_test_'))return json({error:'Test billing not configured'},503);
   // Serialize customer creation; uncertain requests require operator review.
@@ -125,6 +131,12 @@ async function billingAccount(req,store,env){
   if(existing.data?.some(s=>!['canceled','incomplete_expired'].includes(s.status))){await store.put(key,{...c,pending:false});return json({error:'Existing subscription; use portal'},409);}
   const checkout=await stripe('checkout/sessions',{mode:'subscription',customer:c.stripeId,'line_items[0][price]':plans[d.plan],'line_items[0][quantity]':'1',success_url:env.BILLING_RETURN_URL,cancel_url:env.BILLING_RETURN_URL});
   await store.put(key,{...c,checkoutId:checkout.id,pending:true});return json({url:checkout.url});
+ }
+ if(path.endsWith('/cancel-checkout')&&req.method==='POST'&&customer.pending&&customer.checkoutId){
+  const previous=await stripe('checkout/sessions/'+encodeURIComponent(customer.checkoutId));
+  if(previous.status==='open')await stripe('checkout/sessions/'+encodeURIComponent(customer.checkoutId)+'/expire',{});
+  await store.transaction(async tx=>{const c=await tx.get(key);if(c?.checkoutId===customer.checkoutId)await tx.put(key,{...c,pending:false,checkoutId:null});});
+  return json({ok:true});
  }
  if(path.endsWith('/portal')&&req.method==='POST'&&customer.stripeId&&env.BILLING_RETURN_URL){const portal=await stripe('billing_portal/sessions',{customer:customer.stripeId,return_url:env.BILLING_RETURN_URL});return json({url:portal.url});}
  return json({},404);
