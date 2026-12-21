@@ -104,6 +104,9 @@ async function billingAccount(req,store,env){
   }
   return json({},400);
  }
+ const live=env.BILLING_STRIPE_MODE==='live';
+ const stripeReady=env.STRIPE_SECRET_KEY?.startsWith(live?'sk_live_':'sk_test_');
+ const customerKey=id=>(live?'customer-live:':'customer:')+id;
  if(path.endsWith('/call-admit')||path.endsWith('/call-renew')){
   if(req.method!=='POST'||!env.DNMS_CALL_OPERATOR_TOKEN||req.headers.get('Authorization')!=='Bearer '+env.DNMS_CALL_OPERATOR_TOKEN)return json({},403);
   try{
@@ -114,14 +117,14 @@ async function billingAccount(req,store,env){
    if(admit&&!/^\d{6}$/.test(String(d.code)))return json({},400);
    const record=await store.get(key);
    if(!record||record.expires<=now||record.channel!==d.channel)return json({error:'認証期限切れ'},403);
-   const customer=await store.get('customer:'+record.id)||{};
+   const customer=await store.get(customerKey(record.id))||{};
    let level='free';
    const prices={basic:env.STRIPE_PRICE_BASIC,standard:env.STRIPE_PRICE_STANDARD,premium:env.STRIPE_PRICE_PREMIUM,business:env.STRIPE_PRICE_BUSINESS};
    if(customer.stripeId){
-    if(!env.STRIPE_SECRET_KEY?.startsWith('sk_test_'))return json({},503);
+    if(!stripeReady)return json({},503);
     const res=await fetch('https://api.stripe.com/v1/subscriptions?customer='+encodeURIComponent(customer.stripeId)+'&status=all&limit=100',{headers:{Authorization:'Bearer '+env.STRIPE_SECRET_KEY}});
     if(!res.ok)return json({},503);const data=await res.json();if(data.has_more)return json({},503);
-    for(const p of Object.keys(prices))if(prices[p]&&data.data.some(sub=>sub.status==='active'&&sub.livemode===false&&sub.items?.data?.some(i=>i.price?.id===prices[p])))level=p;
+    for(const p of Object.keys(prices))if(prices[p]&&data.data.some(sub=>sub.status==='active'&&sub.livemode===live&&sub.items?.data?.some(i=>i.price?.id===prices[p])))level=p;
    }
    const limit={free:300,basic:1800,standard:7200,premium:18000,business:90000}[level];
    const usage='external-call:'+record.id+':'+(level==='free'?'trial':new Date(now).toISOString().slice(0,7));
@@ -141,7 +144,7 @@ async function billingAccount(req,store,env){
  if(req.method==='OPTIONS')return new Response(null,{headers});
  try{
  const bearer=req.headers.get('Authorization')?.replace(/^Bearer /,'')||'';
- if(path.endsWith('/config')&&req.method==='GET')return json({clientId:env.DNMS_GOOGLE_CLIENT_ID||'',testMode:true,ready:!!(env.STRIPE_SECRET_KEY?.startsWith('sk_test_')&&env.BILLING_RETURN_URL&&env.DNMS_GOOGLE_CLIENT_ID&&[env.STRIPE_PRICE_BASIC,env.STRIPE_PRICE_STANDARD,env.STRIPE_PRICE_PREMIUM,env.STRIPE_PRICE_BUSINESS].every(p=>typeof p==='string'&&p.startsWith('price_')))});
+ if(path.endsWith('/config')&&req.method==='GET')return json({clientId:env.DNMS_GOOGLE_CLIENT_ID||'',testMode:!live,ready:!!(stripeReady&&env.BILLING_RETURN_URL&&env.DNMS_GOOGLE_CLIENT_ID&&[env.STRIPE_PRICE_BASIC,env.STRIPE_PRICE_STANDARD,env.STRIPE_PRICE_PREMIUM,env.STRIPE_PRICE_BUSINESS].every(p=>typeof p==='string'&&p.startsWith('price_')))});
  if(path.endsWith('/login')&&req.method==='POST'){
   // Google ID token supplied by Google Identity Services; validate audience and issuer.
   if(!env.DNMS_GOOGLE_CLIENT_ID)return json({error:'Google not configured'},503);
@@ -156,10 +159,10 @@ async function billingAccount(req,store,env){
  }
  const session=await store.get('customer-session:'+await digest(bearer));
  if(!session||session.expires<Date.now())return json({},401);
- const key='customer:'+session.id;
+ const key=customerKey(session.id);
  const customer=await store.get(key)||{};
  const stripe=async(endpoint,body)=>{
-  if(!env.STRIPE_SECRET_KEY?.startsWith('sk_test_'))throw Error('Test Stripe not configured');
+  if(!stripeReady)throw Error('Stripe mode/key mismatch');
   const res=await fetch('https://api.stripe.com/v1/'+endpoint,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+env.STRIPE_SECRET_KEY,...(body?{'Content-Type':'application/x-www-form-urlencoded'}:{})},body:body?new URLSearchParams(body):undefined});
   if(!res.ok)throw Error('Stripe request failed');return res.json();
  };
@@ -170,7 +173,7 @@ async function billingAccount(req,store,env){
   if(customer.stripeId){
    const data=await stripe('subscriptions?customer='+encodeURIComponent(customer.stripeId)+'&status=all&limit=100');
    if(data.has_more)throw Error('Subscription list incomplete');
-   for(const sub of data.data||[]){if(sub.status!=='active'||sub.livemode!==false)continue;for(const item of sub.items?.data||[]){const p=Object.keys(plans).find(k=>plans[k]&&plans[k]===item.price?.id);if(p&&ranks.indexOf(p)>ranks.indexOf(level))level=p;}}
+   for(const sub of data.data||[]){if(sub.status!=='active'||sub.livemode!==live)continue;for(const item of sub.items?.data||[]){const p=Object.keys(plans).find(k=>plans[k]&&plans[k]===item.price?.id);if(p&&ranks.indexOf(p)>ranks.indexOf(level))level=p;}}
   }
   return level;
  };
@@ -181,7 +184,7 @@ async function billingAccount(req,store,env){
   const demoKey='voice-demo:'+session.id+':'+new Date(Date.now()+9*3600000).toISOString().slice(0,10);
   const month=new Date().toISOString().slice(0,7),usageKey='voice-usage:'+session.id+':'+month;
   const online=Date.now()-(await store.get('voice-heartbeat')||0)<20000;
-  const enabled=env.DNMS_ENABLE_TEST_VOICE==='1'&&!!env.DNMS_VOICE_AGENT_TOKEN;
+  const enabled=(live?env.DNMS_ENABLE_LIVE_VOICE==='1':env.DNMS_ENABLE_TEST_VOICE==='1')&&!!env.DNMS_VOICE_AGENT_TOKEN;
   if(path.endsWith('/voice-status'))return json({level,online,enabled,limitSeconds:limit,usedSeconds:await store.get(usageKey)||0,demoUnlimited:unlimitedDemo,demoRemaining:unlimitedDemo?null:Math.max(0,3-(await store.get(demoKey)||0))});
   if(!enabled||(!demo&&!result&&!limit))return json({error:'音声利用未許可'},403);
   const d=await req.json();
@@ -219,7 +222,7 @@ async function billingAccount(req,store,env){
    return json({code,expires:now+300000,level});
   });
  }
- if(path.endsWith('/me')&&req.method==='GET')return json({level:await entitlement(),testMode:true});
+ if(path.endsWith('/me')&&req.method==='GET')return json({level:await entitlement(),testMode:!live});
  if((path.endsWith('/usage')&&req.method==='GET')||(path.endsWith('/chat')&&req.method==='POST')){
   const level=await entitlement(),paid=level!=='free';
   // Test subscriptions must never unlock a real-cost key by default.
@@ -227,7 +230,7 @@ async function billingAccount(req,store,env){
   const limit=paid?limits[level]:2;
   const month=new Date().toISOString().slice(0,7);
   const usageKey=paid?'account-paid-usage:'+session.id+':'+month:'account-usage:'+session.id;
-  const apiKey=paid?(env.BILLING_ENABLE_PAID_TEST_AI==='1'?env.OPENROUTER_PAID_KEY:null):env.OPENROUTER_KEY;
+  const apiKey=paid?((live||env.BILLING_ENABLE_PAID_TEST_AI==='1')?env.OPENROUTER_PAID_KEY:null):env.OPENROUTER_KEY;
   const model=paid?env.BILLING_PAID_MODEL:env.BILLING_FREE_MODEL;
   if(path.endsWith('/usage')){
    const usage=await store.get(usageKey)||{usd:0,pending:false};
@@ -251,7 +254,12 @@ async function billingAccount(req,store,env){
    if(previous.status==='expired'||previous.status==='complete')await store.transaction(async tx=>{const c=await tx.get(key);if(c?.checkoutId===customer.checkoutId)await tx.put(key,{...c,pending:false,checkoutId:null});});
   }
   const d=await req.json();if(!Object.hasOwn(plans,d.plan)||!plans[d.plan])return json({error:'Plan not configured'},503);
-  if(!env.BILLING_RETURN_URL||!env.STRIPE_SECRET_KEY?.startsWith('sk_test_'))return json({error:'Test billing not configured'},503);
+  if(!env.BILLING_RETURN_URL||!stripeReady)return json({error:'Billing not configured'},503);
+  if(live){
+   const price=await stripe('prices/'+encodeURIComponent(plans[d.plan]));
+   const expected={basic:980,standard:2980,premium:4980,business:30000}[d.plan];
+   if(price.livemode!==true||price.active!==true||price.currency!=='jpy'||price.unit_amount!==expected||price.recurring?.interval!=='month'||price.recurring?.interval_count!==1)return json({error:'Live price mismatch'},503);
+  }
   // Serialize customer creation; uncertain requests require operator review.
   const lock=await store.transaction(async tx=>{const c=await tx.get(key)||{};if(c.pending)return false;await tx.put(key,{...c,pending:true});return true;});
   if(!lock)return json({error:'Checkout already pending'},409);
