@@ -20,7 +20,7 @@ export function mountLinePC(host:HTMLElement,voice:LineVoiceControls){
  panel.append(title);
  panel.addEventListener('toggle',()=>{if(panel.open)select();});
  button('LINE（PC）を操作対象にする',()=>report('LINE PCを選択しました。'));
- const note=document.createElement('p');note.textContent='PC版LINEで相手を選び、音声通話を発信・応答してください。LINEの通話設定で仮想マイクとスピーカーを指定し、接続後に奈央の会話を開始します。';panel.append(note);
+ const note=document.createElement('p');note.textContent='PC版LINEで相手を選び、音声通話を発信・応答してください。LINEの通話設定で仮想マイクとスピーカーを指定し、接続後に本人確認を行い、認証成功後に奈央の会話を開始します。';panel.append(note);
  const launch=button('LINE（PC）を開く・手動発信',()=>{
   if(launch.disabled)return;launch.disabled=true;report('LINEを開いています…');
   void fetch('/__dnms/line/pc/open',{method:'POST',headers:{'x-dnms-line-pc':'1'},signal:AbortSignal.timeout(15000)}).then(async res=>{
@@ -38,8 +38,9 @@ export function mountLinePC(host:HTMLElement,voice:LineVoiceControls){
   void voice.check().then(report,e=>report(String(e))).finally(()=>{check.disabled=false;});
  });
  const manual=document.createElement('input');manual.type='checkbox';const manualLabel=document.createElement('label');manualLabel.append(manual,document.createTextNode(' 手動発話（OFFなら自動連続会話）'));panel.append(manualLabel);
- button('LINE接続済み・奈央の会話開始',()=>{
-  if(!confirm('PC版LINEで相手との音声通話が接続済みで、相手はAIとの通話に同意していますか？'))return;
+ const authNote=document.createElement('p');authNote.textContent='本人確認：DNMSの料金プラン画面でGoogleログインしてください。認証が完了するまで通常会話は開始されません。現在、LINEの自動認証・自動切断には対応していません。';panel.append(authNote);
+ button('LINE接続済み・本人確認開始',()=>{
+  if(!confirm('PC版LINEで通話相手を確認しましたか？ 相手がAIとの通話に同意し、DNMSの本人確認を行える場合のみ続けてください。'))return;
   report(voice.connect(manual.checked));
  });
  button('LINE相手の発話を認識（手動）',()=>report(voice.listen()));
