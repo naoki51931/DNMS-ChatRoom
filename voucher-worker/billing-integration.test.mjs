@@ -1,0 +1,38 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {VoucherStore} from './worker.js';
+test('billing entitlement integration',async()=>{
+ const map=new Map();
+ const storage={get:async k=>map.get(k),put:async(k,v)=>map.set(k,v),delete:async k=>map.delete(k),transaction:async fn=>fn(storage)};
+ const env={ALLOWED_ORIGIN:'https://example.test',DNMS_GOOGLE_CLIENT_ID:'test-client',STRIPE_SECRET_KEY:'sk_test_mock',STRIPE_PRICE_BASIC:'price_basic',STRIPE_PRICE_STANDARD:'price_standard',STRIPE_PRICE_PREMIUM:'price_premium',STRIPE_PRICE_BUSINESS:'price_business'};
+ const worker=new VoucherStore({storage},env);
+ const original=globalThis.fetch;
+ let subscriptions=[];
+ globalThis.fetch=async input=>{
+  const url=String(input);
+  if(url.startsWith('https://oauth2.googleapis.com/tokeninfo?'))return Response.json({aud:'test-client',iss:'https://accounts.google.com',exp:Math.floor(Date.now()/1000)+3600,email_verified:true,sub:'mock-user'});
+  if(url.startsWith('https://api.stripe.com/v1/subscriptions?'))return Response.json({data:subscriptions,has_more:false});
+  throw Error('Unexpected network request');
+ };
+ try{
+  const request=(path,token,body)=>worker.fetch(new Request('https://worker.test/billing/account/'+path,{method:body?'POST':'GET',headers:{Origin:env.ALLOWED_ORIGIN,Authorization:'Bearer '+(token||''),'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined}));
+  const login=await request('login','',{credential:'mock'});
+  assert.equal(login.status,200);
+  const {token}=await login.json();
+  assert.equal((await (await request('me',token)).json()).level,'free');
+  const id=[...map.values()].find(v=>v?.id)?.id;
+  assert.ok(id);
+  await storage.put('customer:'+id,{stripeId:'cus_mock'});
+  for(const plan of ['basic','standard','premium','business']){
+   subscriptions=[{status:'active',livemode:false,items:{data:[{price:{id:'price_'+plan}}]}}];
+   assert.equal((await (await request('me',token)).json()).level,plan);
+   const voice=await (await request('voice-status',token)).json();
+   assert.equal(voice.limitSeconds,{basic:1800,standard:7200,premium:18000,business:90000}[plan]);
+  }
+  subscriptions[0].status='canceled';
+  assert.equal((await (await request('me',token)).json()).level,'free');
+  subscriptions[0].status='active';subscriptions[0].livemode=true;
+  assert.equal((await (await request('me',token)).json()).level,'free');
+  assert.equal((await request('me','invalid')).status,401);
+ }finally{globalThis.fetch=original;}
+});
