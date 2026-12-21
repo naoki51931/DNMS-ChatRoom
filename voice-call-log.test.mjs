@@ -29,7 +29,7 @@ globalThis.AudioContext=class {
  async decodeAudioData(){return {sampleRate:100,getChannelData:()=>new Float32Array(100)};}
  async close(){}
 };
-test('external call plays greeting before checking recognition; reports missing settings',async()=>{
+test('external call validates recognition before playback; reports missing settings',async()=>{
  const origFetch=globalThis.fetch;
  globalThis.fetch=async(url)=>{
   actions.push(url);
@@ -41,9 +41,9 @@ test('external call plays greeting before checking recognition; reports missing 
   const host=new Elem();mountVoiceCall(host,async()=>{throw Error('Unexpected reply');});
   events.get('dnms-x-call-connected')();
   for(let i=0;i<100&&!callLogText().includes('外部通話準備失敗');i++)await new Promise(r=>setTimeout(r,5));
-  assert.ok(callLogText().includes('挨拶再生完了'));
+  assert.ok(!actions.includes('play'));
   assert.ok(callLogText().includes('Missing settings: DNMS_WHISPER_MODEL'));
-  assert.ok(actions.indexOf('play')<actions.indexOf('/__dnms/voice/control/external-check'));
+  assert.ok(actions.includes('/__dnms/voice/control/external-check'));
   assert.ok(!actions.includes('/__dnms/voice/control/listen'));
  }finally{globalThis.fetch=origFetch;}
 });
@@ -65,7 +65,7 @@ test('X call forwards the recognized speech and consent even when AI reply fails
   events.get('dnms-x-call-connected')();
   for(let i=0;i<100&&!heard.length;i++)await new Promise(r=>setTimeout(r,5));
   assert.deepEqual(heard,[{text:'今日は元気ですか？',remember:true,source:'x'}]);
-  assert.equal(greetings.length,1);assert.equal(greetings[0].source,'x');
+  assert.equal(greetings.length,0); // diagnostic playback is not conversation history
  }finally{
   host.panel.children.find(e=>e?.textContent==='通話終了')?.click();
   globalThis.fetch=origFetch;globalThis.confirm=prevConfirm;
@@ -100,9 +100,9 @@ test('LINE manual mode routes recognition, response and history as LINE; cannot 
   assert.match(controls.end(),/開始されていません/);
   assert.match(controls.connect(true),/LINEの音声経路/);
   for(let i=0;i<100&&!requests.some(r=>r.url.endsWith('/external-check'));i++)await new Promise(r=>setTimeout(r,5));
-  await new Promise(r=>setTimeout(r,15));
+  for(let i=0;i<100&&!callLogText().includes('送話テスト再生完了');i++)await new Promise(r=>setTimeout(r,5));
   assert.equal(requests.find(r=>r.url.endsWith('/external-check')).body.channel,'line');
-  assert.deepEqual(greetings,['line']);
+  assert.deepEqual(greetings,[]); // diagnostic playback is not conversation history
   assert.equal(requests.filter(r=>r.url.endsWith('/listen')).length,0);
   assert.match(controls.listen(),/開始しました/);
   for(let i=0;i<100&&host.panel.children.find(e=>e?.placeholder==='音声認識結果（確認・修正可能）').value!=='LINEでこんにちは';i++)await new Promise(r=>setTimeout(r,5));
