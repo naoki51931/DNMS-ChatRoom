@@ -29,6 +29,16 @@ test('billing entitlement integration',async()=>{
    const voice=await (await request('voice-status',token)).json();
    assert.equal(voice.limitSeconds,{basic:1800,standard:7200,premium:18000,business:90000}[plan]);
   }
+  subscriptions=[
+   {status:'active',livemode:false,items:{data:[{price:{id:'price_business'}}]}},
+   {status:'active',livemode:false,items:{data:[{price:{id:'price_basic'}}]}}
+  ];
+  assert.equal((await (await request('me',token)).json()).level,'business');
+  subscriptions=[{status:'active',livemode:false,items:{data:[{price:{id:'price_unknown'}}]}}];
+  assert.equal((await (await request('me',token)).json()).level,'free');
+  subscriptions=[{status:'active',livemode:false,items:{data:[{price:{id:'price_basic'}}]}}];
+  subscriptions[0].status='past_due';
+  assert.equal((await (await request('me',token)).json()).level,'free');
   subscriptions[0].status='canceled';
   assert.equal((await (await request('me',token)).json()).level,'free');
   subscriptions[0].status='active';subscriptions[0].livemode=true;
