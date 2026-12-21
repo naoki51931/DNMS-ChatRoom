@@ -10,10 +10,16 @@ $python = (Get-Command python.exe).Source
 $node = (Get-Command node.exe).Source
 $conda = $env:CONDA_EXE
 if (!$conda) { throw "Start from Anaconda PowerShell or set CONDA_EXE" }
-$sttPython = & $conda run -n $SttEnv python -c "import sys; print(sys.executable)"
-if ($LASTEXITCODE -ne 0) { throw "Cannot resolve Python in $SttEnv" }
-$env:DNMS_VOICE_PYTHON = ($sttPython | Select-Object -Last 1).Trim()
-if (!(Test-Path $env:DNMS_VOICE_PYTHON)) { throw "STT Python not found" }
+$condaRoot = Split-Path (Split-Path $conda -Parent) -Parent
+$sttPython = Join-Path $condaRoot "envs\$SttEnv\python.exe"
+if (!(Test-Path -LiteralPath $sttPython -PathType Leaf)) {
+    $envList = conda env list --json | ConvertFrom-Json
+    $match = @($envList.envs | Where-Object { (Split-Path $_ -Leaf) -eq $SttEnv })
+    if ($match.Count -ne 1) { throw "Cannot locate conda environment $SttEnv" }
+    $sttPython = Join-Path $match[0] 'python.exe'
+}
+if (!(Test-Path -LiteralPath $sttPython -PathType Leaf)) { throw "STT Python not found: $sttPython" }
+$env:DNMS_VOICE_PYTHON = $sttPython
 & $env:DNMS_VOICE_PYTHON (Join-Path $PSScriptRoot 'voice-agent/audio_route.py') --probe
 if ($LASTEXITCODE -ne 0) { throw "Audio route probe failed in $SttEnv" }
 Write-Host "[READY] Voice bridge Python: $env:DNMS_VOICE_PYTHON" -ForegroundColor Cyan
