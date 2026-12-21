@@ -39,5 +39,5 @@ export function mountRemoteVoice(host:HTMLElement){
  for(let i=0;i<55;i++){await new Promise(r=>setTimeout(r,2000));t.signal.throwIfAborted();const res=await request('/voice-result',{id},t.signal);if(res.status===202)continue;const blob=await res.blob();t.signal.throwIfAborted();demoUrl=URL.createObjectURL(blob);replay.src=demoUrl;replay.hidden=false;try{await replay.play();demoState.textContent='奈央の声を再生中。下の再生ボタンで再度聞けます。';}catch{demoState.textContent='音声生成完了。下の再生ボタンを押してください。';}return;}throw Error('音声生成タイムアウト');
  }catch(e){demoState.textContent=t.signal.aborted?'停止しました':String(e);}finally{if(active===t)active=undefined;demo.disabled=false;}};
  replay.onended=()=>{demoState.textContent='再生完了。下の再生ボタンで再度聞けます。';};replay.onerror=()=>{demoState.textContent='音声再生に失敗しました。';};window.addEventListener('pagehide',()=>{if(demoUrl)URL.revokeObjectURL(demoUrl);});
- send.onclick=()=>void run(true);play.onclick=()=>void run(false);panel.append(title,notice,check,status,listen,input,send,play,stop,answer);host.before(demo,demoState,replay,panel);
+ send.onclick=()=>void run(true);play.onclick=()=>void run(false);panel.append(title,notice,check,status,listen,input,send,play,stop,answer);if(['localhost','127.0.0.1','[::1]'].includes(location.hostname)){host.before(panel);}else{host.before(demo,demoState,replay,panel);}
 }
