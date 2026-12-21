@@ -1,0 +1,38 @@
+"""Run on the model PC only. No listening socket or public tunnel."""
+import os, time, json, urllib.request, urllib.parse, wave, io
+
+BASE = "https://dnms-voucher.nagineco.workers.dev/billing/account/voice-agent"
+TOKEN = os.environ["DNMS_VOICE_AGENT_TOKEN"]
+
+def request(action, job="", data=b""):
+    req = urllib.request.Request(BASE, data=data, headers={
+        "Authorization": "Bearer " + TOKEN, "X-Voice-Action": action,
+        "X-Voice-Job": job, "Content-Type": "application/octet-stream"})
+    with urllib.request.urlopen(req, timeout=15) as res:
+        return res.read(65536)
+
+def synth(text):
+    query = urllib.parse.urlencode({"text": text, "model_id": 0, "speaker_id": 0,
+                                   "style": "Neutral", "language": "JP"})
+    with urllib.request.urlopen("http://127.0.0.1:5000/voice?" + query, timeout=85) as res:
+        data = res.read(1800001)
+    if len(data) > 1800000:
+        raise ValueError("Audio too large")
+    with wave.open(io.BytesIO(data)) as wav:
+        if wav.getnframes() / wav.getframerate() > 30:
+            raise ValueError("Audio exceeds 30 seconds")
+    return data
+
+while True:
+    try:
+        job = json.loads(request("poll"))
+        if job.get("id"):
+            try:
+                audio = synth(job["text"])
+            except Exception:
+                request("fail", job["id"])
+            else:
+                request("complete", job["id"], audio)
+    except Exception as exc:
+        print("Voice bridge unavailable:", type(exc).__name__, flush=True)
+    time.sleep(2)
