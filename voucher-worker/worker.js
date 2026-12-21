@@ -104,6 +104,39 @@ async function billingAccount(req,store,env){
   }
   return json({},400);
  }
+ if(path.endsWith('/call-admit')||path.endsWith('/call-renew')){
+  if(req.method!=='POST'||!env.DNMS_CALL_OPERATOR_TOKEN||req.headers.get('Authorization')!=='Bearer '+env.DNMS_CALL_OPERATOR_TOKEN)return json({},403);
+  try{
+   const d=await req.json(),now=Date.now();
+   if(!['x','line'].includes(d.channel))return json({},400);
+   const admit=path.endsWith('/call-admit');
+   const key=admit?'call-code:'+await digest(String(d.code)):'call-lease:'+await digest(String(d.lease));
+   if(admit&&!/^\d{6}$/.test(String(d.code)))return json({},400);
+   const record=await store.get(key);
+   if(!record||record.expires<=now||record.channel!==d.channel)return json({error:'認証期限切れ'},403);
+   const customer=await store.get('customer:'+record.id)||{};
+   let level='free';
+   const prices={basic:env.STRIPE_PRICE_BASIC,standard:env.STRIPE_PRICE_STANDARD,premium:env.STRIPE_PRICE_PREMIUM,business:env.STRIPE_PRICE_BUSINESS};
+   if(customer.stripeId){
+    if(!env.STRIPE_SECRET_KEY?.startsWith('sk_test_'))return json({},503);
+    const res=await fetch('https://api.stripe.com/v1/subscriptions?customer='+encodeURIComponent(customer.stripeId)+'&status=all&limit=100',{headers:{Authorization:'Bearer '+env.STRIPE_SECRET_KEY}});
+    if(!res.ok)return json({},503);const data=await res.json();if(data.has_more)return json({},503);
+    for(const p of Object.keys(prices))if(prices[p]&&data.data.some(sub=>sub.status==='active'&&sub.livemode===false&&sub.items?.data?.some(i=>i.price?.id===prices[p])))level=p;
+   }
+   const limit={free:300,basic:1800,standard:7200,premium:18000,business:90000}[level];
+   const usage='external-call:'+record.id+':'+(level==='free'?'trial':new Date(now).toISOString().slice(0,7));
+   const lease=admit?crypto.randomUUID():String(d.lease),leaseKey='call-lease:'+await digest(lease);
+   return store.transaction(async tx=>{
+    const current=await tx.get(key);if(!current||current.expires<=Date.now()||current.id!==record.id)return json({},403);
+    if(!admit&&current.until>Date.now())return json({lease,until:current.until,remaining:current.remaining,level});
+    const used=await tx.get(usage)||0;if(used>=limit)return json({error:'通話枠終了'},402);
+    const seconds=Math.min(60,limit-used),until=Date.now()+seconds*1000,remaining=limit-used;
+    await tx.put(usage,used+seconds);if(admit)await tx.delete(key);
+    await tx.put(leaseKey,{id:record.id,channel:d.channel,until,remaining,expires:until+15000});
+    return json({lease,until,remaining,level});
+   });
+  }catch{return json({},503);}
+ }
  if(!allowed)return json({error:'Forbidden'},403);
  if(req.method==='OPTIONS')return new Response(null,{headers});
  try{
@@ -168,6 +201,19 @@ async function billingAccount(req,store,env){
    await tx.put(usageKey,used+30);
    await tx.put('voice-job',{id,owner:session.id,text:d.text,state:'queued',expires:Date.now()+120000});
    return json({id},202);
+  });
+ }
+ if(path.endsWith('/call-code')&&req.method==='POST'){
+  const d=await req.json();if(!['x','line'].includes(d.channel))return json({},400);
+  const level=await entitlement(),limit={free:300,basic:1800,standard:7200,premium:18000,business:90000}[level];
+  const usage='external-call:'+session.id+':'+(level==='free'?'trial':new Date().toISOString().slice(0,7));
+  return store.transaction(async tx=>{
+   if((await tx.get(usage)||0)>=limit)return json({error:'通話枠終了'},402);
+   const throttle='call-code-issued:'+session.id,now=Date.now();if((await tx.get(throttle)||0)>now-30000)return json({},429);
+   const code=String(100000+crypto.getRandomValues(new Uint32Array(1))[0]%900000),key='call-code:'+await digest(code);
+   const old=await tx.get(key);if(old&&old.expires>now)return json({},409);
+   await tx.put(key,{id:session.id,channel:d.channel,expires:now+300000});await tx.put(throttle,now);
+   return json({code,expires:now+300000,level});
   });
  }
  if(path.endsWith('/me')&&req.method==='GET')return json({level:await entitlement(),testMode:true});
