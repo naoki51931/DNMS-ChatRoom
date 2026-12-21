@@ -1,6 +1,8 @@
 param([string]$VoiceRoot = "$HOME\Style-Bert-VITS2", [string]$ModelDir = "", [string]$VoiceEnv = "sbv2", [string]$SttEnv = "dnms-stt")
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
+Write-Host '[INIT] DNMS startup' -ForegroundColor Cyan
+$env:PYTHONUNBUFFERED = '1'
 if (!$env:DNMS_VOICE_AGENT_TOKEN) {
     $secret = Read-Host "Voice Agent Token" -AsSecureString
     $env:DNMS_VOICE_AGENT_TOKEN = [System.Net.NetworkCredential]::new('', $secret).Password
@@ -10,6 +12,7 @@ $python = (Get-Command python.exe).Source
 $node = (Get-Command node.exe).Source
 $conda = $env:CONDA_EXE
 if (!$conda) { throw "Start from Anaconda PowerShell or set CONDA_EXE" }
+Write-Host "[INIT] Locating $SttEnv Python" -ForegroundColor Cyan
 $condaRoot = Split-Path (Split-Path $conda -Parent) -Parent
 $sttPython = Join-Path $condaRoot "envs\$SttEnv\python.exe"
 if (!(Test-Path -LiteralPath $sttPython -PathType Leaf)) {
@@ -20,8 +23,14 @@ if (!(Test-Path -LiteralPath $sttPython -PathType Leaf)) {
 }
 if (!(Test-Path -LiteralPath $sttPython -PathType Leaf)) { throw "STT Python not found: $sttPython" }
 $env:DNMS_VOICE_PYTHON = $sttPython
-& $env:DNMS_VOICE_PYTHON (Join-Path $PSScriptRoot 'voice-agent/audio_route.py') --probe
-if ($LASTEXITCODE -ne 0) { throw "Audio route probe failed in $SttEnv" }
+Write-Host "[INIT] Audio route probe ($SttEnv)" -ForegroundColor Cyan
+$probe = Start-Process -FilePath $conda -ArgumentList "run --no-capture-output -n $SttEnv python -u voice-agent/audio_route.py --probe" -WorkingDirectory $PSScriptRoot -NoNewWindow -PassThru
+if (!$probe.WaitForExit(30000)) {
+    & taskkill.exe /PID $probe.Id /T /F | Out-Null
+    Write-Warning 'Audio route probe timed out; external calls must pass their own route check.'
+} elseif ($probe.ExitCode -ne 0) {
+    Write-Warning "Audio route probe failed ($($probe.ExitCode)); external calls must pass their own route check."
+} else { Write-Host '[READY] Audio route probe OK' -ForegroundColor Green }
 Write-Host "[READY] Voice bridge Python: $env:DNMS_VOICE_PYTHON" -ForegroundColor Cyan
 $logDir = Join-Path $PSScriptRoot 'logs\start-all'
 New-Item -ItemType Directory -Force $logDir | Out-Null
@@ -49,7 +58,7 @@ function Show-ServiceLogs {
                         Write-Host ('[{0:HH:mm:ss}][{1}][{2}] {3}' -f (Get-Date),$s.Name,$kind,$line) -ForegroundColor $color
                     }
                 }
-            } catch [System.IO.IOException] {} finally { if ($reader) { $reader.Dispose() } elseif ($stream) { $stream.Dispose() } }
+            } catch [System.IO.IOException] { Write-Verbose "Log temporarily unavailable: $path" } finally { if ($reader) { $reader.Dispose() } elseif ($stream) { $stream.Dispose() } }
         }
     }
 }
@@ -67,6 +76,7 @@ function Start-ServiceProcess($s) {
     Write-Host "[START] $($s.Name) PID=$($s.Process.Id)" -ForegroundColor Green
 }
 try {
+    Write-Host '[INIT] Checking Nao voice server' -ForegroundColor Cyan
     if (!(Test-Voice)) {
         if (!(Test-Path (Join-Path $VoiceRoot 'server_fastapi.py'))) { throw "Voice server not found: $VoiceRoot" }
         $conda = $env:CONDA_EXE
