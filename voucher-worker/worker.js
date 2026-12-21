@@ -103,6 +103,24 @@ async function billingAccount(req,store,env){
  if(!session||session.expires<Date.now())return json({},401);
  const key='customer:'+session.id;
  const customer=await store.get(key)||{};
+ const usageKey='account-usage:'+session.id;
+ if(path.endsWith('/usage')&&req.method==='GET'){
+  const usage=await store.get(usageKey)||{usd:0,pending:false};
+  return json({usedUsd:usage.usd,limitUsd:2,blocked:usage.usd>=2||usage.pending});
+ }
+ if(path.endsWith('/chat')&&req.method==='POST'){
+  if(!env.OPENROUTER_KEY||!env.BILLING_FREE_MODEL)return json({error:{message:'無料AIサービス未設定'}},503);
+  const raw=await req.text();if(raw.length>100000)return json({},413);
+  const d=JSON.parse(raw);
+  if(!Array.isArray(d.messages)||d.messages.length>30||d.messages.some(m=>!['system','user','assistant'].includes(m.role)||typeof m.content!=='string'))return json({},400);
+  const admitted=await store.transaction(async tx=>{const u=await tx.get(usageKey)||{usd:0,pending:false};if(u.pending||u.usd>=2)return false;await tx.put(usageKey,{...u,pending:true});return true;});
+  if(!admitted)return json({error:{code:'DNMS_BILLING_LIMIT',message:'無料利用枠の上限または利用額確認待ち'}},402);
+  const res=await fetch('https://openrouter.ai/api/v1/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+env.OPENROUTER_KEY,'Content-Type':'application/json'},body:JSON.stringify({model:env.BILLING_FREE_MODEL,messages:d.messages,max_tokens:1024,usage:{include:true},stream:false})});
+  const body=await res.text();let cost;try{cost=JSON.parse(body).usage?.cost;}catch{}
+  if(typeof cost==='number'&&Number.isFinite(cost)&&cost>=0)await store.transaction(async tx=>{const u=await tx.get(usageKey);await tx.put(usageKey,{usd:u.usd+cost,pending:false});});
+  return new Response(body,{status:res.status,headers:{...headers,'Content-Type':'application/json'}});
+ }
+
  const stripe=async(endpoint,body)=>{
   if(!env.STRIPE_SECRET_KEY?.startsWith('sk_test_'))throw Error('Test Stripe not configured');
   const res=await fetch('https://api.stripe.com/v1/'+endpoint,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+env.STRIPE_SECRET_KEY,...(body?{'Content-Type':'application/x-www-form-urlencoded'}:{})},body:body?new URLSearchParams(body):undefined});
