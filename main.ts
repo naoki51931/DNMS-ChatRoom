@@ -746,18 +746,33 @@ if(location.hostname==='127.0.0.1'){
  billingDialog.setAttribute('aria-label','DNMS料金プラン');
  const billingHeading=document.createElement('h2');billingHeading.textContent='DNMS 料金プラン';
  const billingClose=document.createElement('button');billingClose.type='button';billingClose.textContent='閉じる';billingClose.onclick=()=>billingDialog.close();
- const billingNotice=document.createElement('p');billingNotice.textContent='料金プランは開発プレビューです。現在は契約・決済を受け付けていません。既存機能は引き続き利用できます。';
+ const billingNotice=document.createElement('p');billingNotice.textContent='テスト決済専用です。実際の請求はありません。既存機能は引き続き利用できます。';
  billingDialog.append(billingHeading,billingClose,billingNotice);
+ const billingApi='https://dnms-voucher.nagineco.workers.dev/billing/account';
+ let billingToken=sessionStorage.getItem('dnms.billing.session')||'',billingReady=false,billingBusy=false;
+ const billingStatus=document.createElement('p');billingStatus.setAttribute('role','status');
+ const billingLogin=document.createElement('div');
+ const billingButtons:HTMLButtonElement[]=[];
+ const billingRequest=async(path:string,body?:object)=>{const res=await fetch(billingApi+path,{method:body?'POST':'GET',headers:{...(body?{'Content-Type':'application/json'}:{}),...(billingToken?{Authorization:'Bearer '+billingToken}:{})},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(20000)});const data=await res.json();if(!res.ok)throw Error('課金API HTTP '+res.status);return data;};
+ const billingRefresh=async()=>{if(!billingToken)return;try{const me=await billingRequest('/me');billingStatus.textContent='現在の契約：'+String(me.level)+'（テスト）';}catch{billingStatus.textContent='契約情報を取得できません。再ログインしてください。';}};
+ const billingAction=async(path:string,body:object)=>{if(billingBusy||!billingToken||!billingReady)return;billingBusy=true;try{const result=await billingRequest(path,body);if(result.url){const url=new URL(result.url);if(url.protocol!=='https:'||!['checkout.stripe.com','billing.stripe.com'].includes(url.hostname))throw Error('決済URL不正');location.assign(url.href);}else{billingStatus.textContent='未完了の申込を取り消しました';await billingRefresh();}}catch(e){billingStatus.textContent=String(e);}finally{billingBusy=false;}};
+ const billingPortal=document.createElement('button');billingPortal.type='button';billingPortal.textContent='契約管理・解約';billingPortal.onclick=()=>void billingAction('/portal',{});
+ const billingCancel=document.createElement('button');billingCancel.type='button';billingCancel.textContent='未完了の申込を取り消す';billingCancel.onclick=()=>void billingAction('/cancel-checkout',{});
+ const billingLogout=document.createElement('button');billingLogout.type='button';billingLogout.textContent='ログアウト';billingLogout.onclick=()=>{billingToken='';sessionStorage.removeItem('dnms.billing.session');billingStatus.textContent='未ログイン';billingButtons.forEach(b=>b.disabled=true);};
+ billingDialog.append(billingStatus,billingLogin,billingPortal,billingCancel,billingLogout);
+ let billingInitialized=false;
+ const initBilling=async()=>{if(billingInitialized){await billingRefresh();return;}try{const config=await billingRequest('/config');billingReady=config.ready===true;if(!config.clientId)throw Error('Google認証未設定');const script=document.createElement('script');script.src='https://accounts.google.com/gsi/client';script.async=true;await new Promise<void>((resolve,reject)=>{script.onload=()=>resolve();script.onerror=()=>reject(Error('Googleログイン読込失敗'));document.head.append(script);});const gis=(window as unknown as {google:{accounts:{id:{initialize:(options:object)=>void;renderButton:(host:HTMLElement,options:object)=>void}}}}).google.accounts.id;gis.initialize({client_id:config.clientId,callback:async(response:{credential:string})=>{try{const result=await billingRequest('/login',{credential:response.credential});billingToken=result.token;sessionStorage.setItem('dnms.billing.session',billingToken);billingButtons.forEach(b=>b.disabled=!billingReady);await billingRefresh();}catch(e){billingStatus.textContent=String(e);}}});gis.renderButton(billingLogin,{theme:'outline',size:'large'});billingInitialized=true;billingButtons.forEach(b=>b.disabled=!billingReady||!billingToken);billingStatus.textContent=billingReady?'Googleでログインしてください':'Stripeテスト設定待ち';await billingRefresh();}catch(e){billingStatus.textContent='課金サービス準備中：'+String(e);}};
+
  for(const [name,price,description] of [['Free','0','基本チャット・BYOK'],['Basic','980','記憶保存・人格設定・基本音声通話'],['Standard','2,980','LINE/X連携・グループ会話・記憶統合'],['Premium','4,980','複数NPC・管理者参加通話・高度な自動化'],['Business','30,000','法人管理・複数ユーザー・監査ログ']]){
   const section=document.createElement('section');section.style.cssText='border:1px solid #64748b;border-radius:10px;padding:12px;margin:8px 0';
   const title=document.createElement('strong');title.textContent=name+' — 月額 ¥'+price;
   const desc=document.createElement('p');desc.textContent=description;
-  const button=document.createElement('button');button.type='button';button.disabled=true;button.textContent='提供準備中';
+  const button=document.createElement('button');button.type='button';button.disabled=true;button.textContent=name==='Free'?'無料プラン':'テスト申込';if(name!=='Free'){billingButtons.push(button);button.onclick=()=>void billingAction('/checkout',{plan:name.toLowerCase()});}
   section.append(title,desc,button);billingDialog.append(section);
  }
  document.body.append(billingDialog);
  const billingFloat=document.createElement('button');billingFloat.type='button';billingFloat.textContent='料金プラン';billingFloat.style.cssText='position:fixed;right:16px;bottom:calc(80px + env(safe-area-inset-bottom));z-index:900;background:#15803d;color:white;border:1px solid #166534;border-radius:24px;padding:10px 16px';
- const openBilling=()=>{if(!billingDialog.open)billingDialog.showModal();};
+ const openBilling=()=>{if(!billingDialog.open){billingDialog.showModal();void initBilling();}};
  billingFloat.onclick=openBilling;document.body.append(billingFloat);
  window.addEventListener('dnms-open-billing',openBilling);
  billingDialog.addEventListener('click',e=>{if(e.target===billingDialog){const b=billingDialog.getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)billingDialog.close();}});
