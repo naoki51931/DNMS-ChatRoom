@@ -178,7 +178,7 @@ export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,
  const hearState=document.createElement('div');hearState.setAttribute('role','status');hearState.textContent='ノートPCの音声モデルからテスト音声を再生します。';
  hearNao.onclick=async()=>{if(session||busy){hearState.textContent='通話を終了してから試してください。';return;}busy=true;hearNao.disabled=true;refresh();const controller=new AbortController();try{hearState.textContent='奈央の音声を生成中…';await usePcOutput(controller.signal);const clip=await prepareVoice('こんにちは、奈央だよ。私の声、聞こえてる？',token,1,'Neutral',controller.signal);hearState.textContent='奈央の声を再生中…';await playPreparedVoice(clip,controller.signal);hearState.textContent='再生完了。聞こえない場合はPCの音量を確認してください。';}catch(e){hearState.textContent='音声再生失敗：'+String(e)+'。PCの音声サーバーを確認してください。';}finally{controller.abort();busy=false;hearNao.disabled=false;refresh();}};
  const logs=document.createElement('details');logs.open=true;const logTitle=document.createElement('summary');logTitle.textContent='通話診断ログ（会話本文なし）';
- const logArea=document.createElement('textarea');logArea.readOnly=true;logArea.rows=7;logArea.style.cssText='width:100%;font:12px monospace;white-space:pre;';logArea.value=callLogText();
+ const logArea=document.createElement('textarea');logArea.readOnly=true;logArea.rows=7;logArea.style.cssText='width:100%;font:12px monospace;white-space:pre;';logArea.value=callLogText()||'診断イベント待機中（通話開始・接続テストで更新）';
  onCallLog(()=>{logArea.value=callLogText();logArea.scrollTop=logArea.scrollHeight;});
  const copyLog=document.createElement('button');copyLog.type='button';copyLog.textContent='ログをコピー';copyLog.onclick=()=>{void navigator.clipboard.writeText(logArea.value).catch(()=>{logArea.focus();logArea.select();});};
  logs.append(logTitle,logArea,copyLog);
@@ -190,7 +190,7 @@ export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,
  const codeLabel=document.createElement('label');codeLabel.textContent='通話相手の6桁の認証番号';
  const codeInput=document.createElement('input');codeInput.type='text';codeInput.inputMode='numeric';codeInput.autocomplete='off';codeInput.maxLength=6;codeInput.placeholder='123456';codeInput.style.cssText='display:block;width:100%;box-sizing:border-box;padding:14px;font-size:26px;letter-spacing:6px;margin:8px 0;';codeLabel.append(codeInput);
  authBox.append(authTitle,authHelp,operatorLabel,codeLabel);
- panel.append(title,test,check,consentLabel,pushLabel,autoLabel,handsfreeLabel,bargeLabel,externalLabel,oneCableLabel,adminJoinLabel,channel,output,outputState,authBox,start,end,interrupt,listen,input,push,send,status,logs);host.before(hearNao,hearState,panel);refresh();
+ panel.append(title,test,check,consentLabel,pushLabel,autoLabel,handsfreeLabel,bargeLabel,externalLabel,oneCableLabel,adminJoinLabel,channel,output,outputState,authBox,start,end,interrupt,listen,input,push,send,status);host.before(hearNao,hearState,logs,panel);refresh();
  const activeLine=()=>!!session&&external.checked&&channel.value==='line';
  const manualReady=()=>activeLine()&&externalReady&&!auto.checked&&!handsfree.checked&&!busy;
  return {
