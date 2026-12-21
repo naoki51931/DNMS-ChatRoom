@@ -6,7 +6,7 @@ import {execFileSync} from 'node:child_process';
 import {mkdtempSync,mkdirSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {callAuth,readOperator} from './call-auth.mjs';
+import {callAuth,readOperator,systemModules} from './call-auth.mjs';
 import {callLease} from '../external-call-billing.ts';
 
 const key='test-only-operator';
@@ -77,7 +77,7 @@ test('Windows current-user TCP ownership and DPAPI round trip',{skip:process.pla
  t.after(()=>rmSync(root,{recursive:true,force:true}));
  mkdirSync(join(root,'config'));
  execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',
-  "@{DNMS_CALL_OPERATOR_TOKEN=(ConvertFrom-SecureString (ConvertTo-SecureString 'test-only-operator' -AsPlainText -Force))} | ConvertTo-Json | Set-Content config/secrets.local.json"],{cwd:root});
+  systemModules+"@{DNMS_CALL_OPERATOR_TOKEN=(ConvertFrom-SecureString (ConvertTo-SecureString 'test-only-operator' -AsPlainText -Force))} | ConvertTo-Json | Set-Content config/secrets.local.json"],{cwd:root});
  const server=createServer(async(req,res)=>{res.end(String(await readOperator(req.socket,root)===key));});
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  t.after(()=>server.close());

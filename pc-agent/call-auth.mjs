@@ -2,6 +2,9 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {join} from 'node:path';
 
+// pwsh can pass incompatible modules to Windows PowerShell 5.1.
+export const systemModules="$env:PSModulePath = $PSHOME + '/Modules';";
+
 const worker='https://dnms-voucher.nagineco.workers.dev/billing/account';
 const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const limits=new Map(Object.entries({free:300,basic:1800,standard:7200,premium:18000,business:90000}));
@@ -11,6 +14,7 @@ const limits=new Map(Object.entries({free:300,basic:1800,standard:7200,premium:1
 export async function readOperator(socket, root=process.cwd()){
  if(process.platform!=='win32')return null;
  const script=[
+  systemModules,
   "$ErrorActionPreference='Stop'",
   "try {",
   "$tcp=@(Get-NetTCPConnection -LocalAddress 127.0.0.1 -RemoteAddress 127.0.0.1 -LocalPort $env:CLIENT_PORT -RemotePort $env:SERVER_PORT -State Established)",
@@ -66,7 +70,7 @@ export function callAuth(load=readOperator,request=fetch){
     headers:{Authorization:'Bearer '+key,'Content-Type':'application/json',Origin:h.origin},
     body:JSON.stringify(body)
    });
-   if(!upstream.ok)return send([400,403,429].includes(upstream.status)?upstream.status:502);
+   if(!upstream.ok)return send([400,402,403,429].includes(upstream.status)?upstream.status:502);
    const {lease,until,remaining,level}=await upstream.json();
    if(typeof lease!=='string'||!uuid.test(lease)||lease===key||(!admit&&lease!==body.lease)||
       !Number.isSafeInteger(until)||until<=Date.now()||until>Date.now()+65000||
