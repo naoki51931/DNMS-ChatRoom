@@ -91,6 +91,8 @@ export function mountXOutgoing(panel:HTMLElement,form:HTMLElement,field:HTMLInpu
  dial.onclick=requestCall;
  connected.onclick=()=>{if(busy)return;if(!confirm('Xの音声通話は接続済みで、相手はAIとの通話に同意していますか？'))return;window.dispatchEvent(new Event('dnms-x-call-connected'));};
  panel.append(picker,diagnose,dial,manual,connected,hint);
+ const billingLink=document.createElement('a');billingLink.href='#billing';billingLink.textContent='料金プラン・アップグレード';billingLink.style.cssText='display:block;margin:8px 0;text-decoration:underline';billingLink.onclick=e=>{e.preventDefault();window.dispatchEvent(new Event('dnms-open-billing'));};panel.append(billingLink);
+ 
  window.addEventListener('submit',e=>{
   if(e.target!==form)return;const command=parseXCallCommand(field.value);
   if(!command)return;e.preventDefault();e.stopImmediatePropagation();panel.setAttribute('open','');panel.scrollIntoView({block:'nearest'});
