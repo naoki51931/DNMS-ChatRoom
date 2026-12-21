@@ -32,21 +32,30 @@ def synth(text):
             raise ValueError("Audio exceeds 30 seconds")
     return data
 
+print("[DNMS] Nao voice agent starting (Ctrl+C to stop)", flush=True)
+online = False
 while True:
     try:
         job = json.loads(request("poll"))
+        if not online:
+            print("[DNMS] Cloudflare connected - waiting for voice requests", flush=True)
+            online = True
         if job.get("id"):
             try:
+                print("[DNMS] Generating Nao ONNX voice...", flush=True)
                 audio = synth(job["text"])
             except Exception as exc:
                 print("Nao synthesis failed:", type(exc).__name__, str(exc) if isinstance(exc, ValueError) else "", flush=True)
                 request("fail", job["id"])
             else:
                 request("complete", job["id"], audio)
+                print("[DNMS] Audio delivered - waiting for next request", flush=True)
     except urllib.error.HTTPError as exc:
+        online = False
         hints = {401: "Authentication required", 403: "Check matching DNMS_VOICE_AGENT_TOKEN on PC and Cloudflare", 404: "Check Worker deployment and voice-agent route", 429: "Rate limited", 500: "Worker internal error", 503: "Service unavailable"}
         print(f"Voice bridge unavailable: HTTP {exc.code} - {hints.get(exc.code, 'Unexpected HTTP response')}", flush=True)
         exc.close()
     except Exception as exc:
+        online = False
         print("Voice bridge unavailable:", type(exc).__name__, flush=True)
     time.sleep(2)
