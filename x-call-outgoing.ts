@@ -35,7 +35,7 @@ export function mountXOutgoing(panel:HTMLElement,form:HTMLElement,field:HTMLInpu
  picker.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();target.focus();closeHistory();}else if(e.key==='ArrowDown'&&e.target===target){e.preventDefault();if(menu.hidden)showHistory();menu.querySelector('button')?.focus();}});
  document.addEventListener('pointerdown',e=>{if(!picker.contains(e.target as Node))closeHistory();});
  picker.append(target,menu);
- let busy=false;
+ let busy=false,confirmedPeer='';
  const getTarget=()=>xCallTarget(target.value);
  const getRuntime=()=>(window as unknown as {chrome?:{runtime?:Runtime}}).chrome?.runtime;
  const connectionError=(error?:string)=>'拡張機能との通信失敗：'+(error||'応答なし')+'。Chromeの拡張機能を再読み込みし、ChatRoomを更新してください。';
@@ -74,6 +74,7 @@ export function mountXOutgoing(panel:HTMLElement,form:HTMLElement,field:HTMLInpu
    switch(response?.status){
     case 'clicked':{
      const c=response.contact;
+     confirmedPeer=t?.url||c?.target||'';
      // Use the explicit DM target if available; current-tab calls need a confirmed identity from X.
      const saved=rememberXCall({target:t?.url||c?.target,name:c?.name,handle:c?.handle,avatar:c?.avatar,at:Date.now()});
      status.textContent='Xの音声通話ボタンを操作しました。相手が出たことを確認し、会話開始を押してください。'+(saved?'（発信履歴に保存）':'（宛先不明または保存不可）');break;
@@ -89,7 +90,7 @@ export function mountXOutgoing(panel:HTMLElement,form:HTMLElement,field:HTMLInpu
   });}catch{clearTimeout(timer);busy=false;dial.disabled=false;status.textContent='X拡張機能との接続に失敗しました。X側を確認してください。';}
  }
  dial.onclick=requestCall;
- connected.onclick=()=>{if(busy)return;if(!confirm('Xの音声通話は接続済みで、相手はAIとの通話に同意していますか？'))return;window.dispatchEvent(new Event('dnms-x-call-connected'));};
+ connected.onclick=()=>{if(busy)return;if(!confirm('Xの音声通話は接続済みで、相手はAIとの通話に同意していますか？'))return;const peer=getTarget()?.kind==='dm'?getTarget()?.url:confirmedPeer;if(!peer){status.textContent='認証対象のDM URLを指定してください';return;}window.dispatchEvent(new CustomEvent('dnms-x-call-connected',{detail:peer}));};
  panel.append(picker,diagnose,dial,manual,connected,hint);
  const billingLink=document.createElement('a');billingLink.href='#billing';billingLink.textContent='料金プラン・アップグレード';billingLink.style.cssText='display:block;margin:8px 0;text-decoration:underline';billingLink.onclick=e=>{e.preventDefault();window.dispatchEvent(new Event('dnms-open-billing'));};panel.append(billingLink);
  
