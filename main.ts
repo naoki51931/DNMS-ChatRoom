@@ -761,3 +761,5 @@ if(location.hostname==='127.0.0.1'){
  billingFloat.onclick=openBilling;document.body.append(billingFloat);
  window.addEventListener('dnms-open-billing',openBilling);
  billingDialog.addEventListener('click',e=>{if(e.target===billingDialog){const b=billingDialog.getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)billingDialog.close();}});
+
+const billingLimitLink=document.createElement('a');billingLimitLink.href='#billing';billingLimitLink.style.cssText='display:block;color:inherit;text-decoration:underline;padding:8px';billingLimitLink.textContent='無料利用枠（$2）に達しました。料金プランを確認してください';billingLimitLink.onclick=e=>{e.preventDefault();openBilling();};el('form').before(billingLimitLink);const refreshBillingLimit=()=>{billingLimitLink.hidden=!(Number(localStorage.getItem('dnms.billing.usageUsd')||0)>=2);billingLimitLink.style.display=billingLimitLink.hidden?'none':'block';};window.addEventListener('dnms-billing-usage',refreshBillingLimit);window.addEventListener('storage',refreshBillingLimit);refreshBillingLimit();
