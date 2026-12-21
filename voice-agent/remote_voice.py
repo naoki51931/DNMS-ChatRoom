@@ -7,7 +7,8 @@ TOKEN = os.environ["DNMS_VOICE_AGENT_TOKEN"]
 def request(action, job="", data=b""):
     req = urllib.request.Request(BASE, data=data, headers={
         "Authorization": "Bearer " + TOKEN, "X-Voice-Action": action,
-        "X-Voice-Job": job, "Content-Type": "application/octet-stream"})
+        "X-Voice-Job": job, "Content-Type": "application/octet-stream",
+        "User-Agent": "DNMS-Voice-Agent/1.0"})
     with urllib.request.urlopen(req, timeout=15) as res:
         return res.read(65536)
 
