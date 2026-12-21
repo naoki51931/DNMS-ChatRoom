@@ -82,6 +82,28 @@ async function billingAccount(req,store,env){
  const allowed=origin===env.ALLOWED_ORIGIN||origin==='http://127.0.0.1:5173'||origin==='http://localhost:5173';
  const headers={'Cache-Control':'no-store','Access-Control-Allow-Origin':allowed?origin:'null','Access-Control-Allow-Headers':'Authorization, Content-Type','Access-Control-Allow-Methods':'GET, POST, OPTIONS','Vary':'Origin'};
  const json=(v,status=200)=>Response.json(v,{status,headers});
+ // Dedicated outbound-only PC bridge; no customer or administrator access.
+ if(path==='/billing/account/voice-agent'&&req.method==='POST'){
+  if(!env.DNMS_VOICE_AGENT_TOKEN||req.headers.get('Authorization')!=='Bearer '+env.DNMS_VOICE_AGENT_TOKEN)return json({},403);
+  const action=req.headers.get('X-Voice-Action');
+  if(action==='poll')return store.transaction(async tx=>{
+   await tx.put('voice-heartbeat',Date.now());
+   const job=await tx.get('voice-job');
+   if(!job||job.state!=='queued'||job.expires<Date.now())return json({});
+   await tx.put('voice-job',{...job,state:'running'});return json({id:job.id,text:job.text});
+  });
+  if(action==='complete'||action==='fail'){
+   const id=req.headers.get('X-Voice-Job');
+   const bytes=action==='complete'?await req.arrayBuffer():null;
+   if(bytes&&(bytes.byteLength<44||bytes.byteLength>1800000))return json({},400);
+   return store.transaction(async tx=>{
+    const job=await tx.get('voice-job');
+    if(!job||job.id!==id||job.state!=='running'||job.expires<Date.now())return json({},409);
+    await tx.put('voice-job',{...job,text:'',state:bytes?'done':'failed',audio:bytes});return json({ok:true});
+   });
+  }
+  return json({},400);
+ }
  if(!allowed)return json({error:'Forbidden'},403);
  if(req.method==='OPTIONS')return new Response(null,{headers});
  try{
@@ -119,6 +141,35 @@ async function billingAccount(req,store,env){
   }
   return level;
  };
+ if(path.endsWith('/voice-status')&&req.method==='GET'||path.endsWith('/voice-speak')&&req.method==='POST'||path.endsWith('/voice-result')&&req.method==='POST'){
+  const level=await entitlement(),limits={free:0,basic:1800,standard:7200,premium:18000,business:90000},limit=limits[level];
+  const month=new Date().toISOString().slice(0,7),usageKey='voice-usage:'+session.id+':'+month;
+  const online=Date.now()-(await store.get('voice-heartbeat')||0)<20000;
+  const enabled=env.DNMS_ENABLE_TEST_VOICE==='1'&&!!env.DNMS_VOICE_AGENT_TOKEN;
+  if(path.endsWith('/voice-status'))return json({level,online,enabled,limitSeconds:limit,usedSeconds:await store.get(usageKey)||0});
+  if(!enabled||!limit)return json({error:'有料音声テスト未許可'},403);
+  const d=await req.json();
+  if(path.endsWith('/voice-result')){
+   const job=await store.get('voice-job');
+   if(!job||job.owner!==session.id||job.id!==d.id||job.expires<Date.now())return json({error:'音声要求期限切れ'},404);
+   if(job.state==='failed')return json({error:'音声生成失敗'},503);
+   if(job.state!=='done')return json({pending:true},202);
+   await store.transaction(async tx=>{const current=await tx.get('voice-job');if(current?.id===job.id)await tx.delete('voice-job');});
+   return new Response(job.audio,{headers:{...headers,'Content-Type':'audio/wav'}});
+  }
+  if(!online)return json({error:'奈央のPCはオフライン'},503);
+  if(typeof d.text!=='string'||!d.text.trim()||d.text.length>80)return json({error:'音声は80文字以内'},400);
+  return store.transaction(async tx=>{
+   const old=await tx.get('voice-job');
+   if(old&&old.expires>Date.now())return json({error:'音声サーバー使用中'},409);
+   const used=await tx.get(usageKey)||0;
+   if(used+30>limit)return json({error:'月間音声枠上限'},402);
+   const id=crypto.randomUUID();
+   await tx.put(usageKey,used+30);
+   await tx.put('voice-job',{id,owner:session.id,text:d.text,state:'queued',expires:Date.now()+120000});
+   return json({id},202);
+  });
+ }
  if(path.endsWith('/me')&&req.method==='GET')return json({level:await entitlement(),testMode:true});
  if((path.endsWith('/usage')&&req.method==='GET')||(path.endsWith('/chat')&&req.method==='POST')){
   const level=await entitlement(),paid=level!=='free';
