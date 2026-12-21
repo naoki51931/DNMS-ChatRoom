@@ -738,3 +738,26 @@ if(location.hostname==='127.0.0.1'){
  panel.append(status);el('form').before(panel);
  const linePCPanel=Array.from(el('form').parentElement?.querySelectorAll('details')??[]).find(p=>p.querySelector(':scope > summary')?.textContent==='LINE（PC）');if(linePCPanel)panel.after(linePCPanel);
 }
+
+
+ // Billing preview: no payment is initiated until a configured server creates Checkout.
+ const billingDialog=document.createElement('dialog');
+ billingDialog.style.cssText='position:fixed;inset:0;margin:auto;width:min(92vw,640px);max-height:85vh;overflow:auto;border:1px solid #64748b;border-radius:16px;padding:20px;background:Canvas;color:CanvasText;z-index:10000';
+ billingDialog.setAttribute('aria-label','DNMS料金プラン');
+ const billingHeading=document.createElement('h2');billingHeading.textContent='DNMS 料金プラン';
+ const billingClose=document.createElement('button');billingClose.type='button';billingClose.textContent='閉じる';billingClose.onclick=()=>billingDialog.close();
+ const billingNotice=document.createElement('p');billingNotice.textContent='料金プランは開発プレビューです。現在は契約・決済を受け付けていません。既存機能は引き続き利用できます。';
+ billingDialog.append(billingHeading,billingClose,billingNotice);
+ for(const [name,price,description] of [['Free','0','基本チャット・BYOK'],['Basic','980','記憶保存・人格設定・基本音声通話'],['Standard','2,980','LINE/X連携・グループ会話・記憶統合'],['Premium','4,980','複数NPC・管理者参加通話・高度な自動化'],['Business','30,000','法人管理・複数ユーザー・監査ログ']]){
+  const section=document.createElement('section');section.style.cssText='border:1px solid #64748b;border-radius:10px;padding:12px;margin:8px 0';
+  const title=document.createElement('strong');title.textContent=name+' — 月額 ¥'+price;
+  const desc=document.createElement('p');desc.textContent=description;
+  const button=document.createElement('button');button.type='button';button.disabled=true;button.textContent='提供準備中';
+  section.append(title,desc,button);billingDialog.append(section);
+ }
+ document.body.append(billingDialog);
+ const billingFloat=document.createElement('button');billingFloat.type='button';billingFloat.textContent='料金プラン';billingFloat.style.cssText='position:fixed;right:16px;bottom:calc(80px + env(safe-area-inset-bottom));z-index:900;background:#15803d;color:white;border:1px solid #166534;border-radius:24px;padding:10px 16px';
+ const openBilling=()=>{if(!billingDialog.open)billingDialog.showModal();};
+ billingFloat.onclick=openBilling;document.body.append(billingFloat);
+ window.addEventListener('dnms-open-billing',openBilling);
+ billingDialog.addEventListener('click',e=>{if(e.target===billingDialog){const b=billingDialog.getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)billingDialog.close();}});
