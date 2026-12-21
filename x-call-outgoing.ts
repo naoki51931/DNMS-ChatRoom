@@ -90,8 +90,10 @@ export function mountXOutgoing(panel:HTMLElement,form:HTMLElement,field:HTMLInpu
   });}catch{clearTimeout(timer);busy=false;dial.disabled=false;status.textContent='X拡張機能との接続に失敗しました。X側を確認してください。';}
  }
  dial.onclick=requestCall;
- connected.onclick=()=>{if(busy)return;if(!confirm('Xの音声通話は接続済みで、相手はAIとの通話に同意していますか？'))return;const peer=getTarget()?.kind==='dm'?getTarget()?.url:confirmedPeer;if(!peer){status.textContent='認証対象のDM URLを指定してください';return;}window.dispatchEvent(new CustomEvent('dnms-x-call-connected',{detail:peer}));};
- panel.append(picker,diagnose,dial,manual,connected,hint);
+ const connectedState=document.createElement('p');connectedState.setAttribute('role','status');
+ const reportConnected=(message:string)=>{connectedState.textContent=message;status.textContent=message;};
+ connected.onclick=()=>{if(busy){reportConnected('X発信処理中です。完了後に押してください。');return;}reportConnected('X接続確認を開始します。');if(!confirm('Xの音声通話は接続済みで、相手はAIとの通話に同意していますか？')){reportConnected('会話開始をキャンセルしました。');return;}reportConnected('奈央の会話開始を要求しました。音声通話欄で本人確認と進捗を確認してください。');window.dispatchEvent(new CustomEvent('dnms-x-call-connected'));};
+ panel.append(picker,diagnose,dial,manual,connected,connectedState,hint);
  const billingLink=document.createElement('a');billingLink.href='#billing';billingLink.textContent='料金プラン・アップグレード';billingLink.style.cssText='display:block;margin:8px 0;text-decoration:underline';billingLink.onclick=e=>{e.preventDefault();window.dispatchEvent(new Event('dnms-open-billing'));};panel.append(billingLink);
  
  window.addEventListener('submit',e=>{
