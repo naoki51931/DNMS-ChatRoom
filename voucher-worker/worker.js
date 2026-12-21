@@ -1,5 +1,6 @@
 export default {async fetch(req,env){
  const route=new URL(req.url).pathname;
+ if(route.startsWith('/billing/account/'))return env.VOUCHERS.get(env.VOUCHERS.idFromName('billing')).fetch(req);
  if(['/auth/start','/auth/callback','/auth/poll','/notifications'].includes(route))return env.VOUCHERS.get(env.VOUCHERS.idFromName('notifications')).fetch(req);
  const origin=req.headers.get('Origin');
  if(origin!==env.ALLOWED_ORIGIN)return new Response('Forbidden',{status:403});
@@ -18,6 +19,7 @@ export class VoucherStore{
  async fetch(req){
  const json=(v,status=200)=>Response.json(v,{status});
  const path=new URL(req.url).pathname;
+ if(path.startsWith('/billing/account/'))return billingAccount(req,this.ctx.storage,this.env);
  if(['/auth/start','/auth/callback','/auth/poll','/notifications'].includes(path))return notification(req,this.ctx.storage,this.env);
  if(path==='/issue'||path==='/test-issue'){
  const test=path==='/test-issue',expiresIn=test?300:86400;const code='free-ticket-'+crypto.randomUUID();await this.ctx.storage.put('voucher:'+code,{expires:Date.now()+expiresIn*1000,test});return json({code,expiresIn});
@@ -71,4 +73,60 @@ async function notification(req,store,env){
  if(path==='/notifications'&&req.method==='GET'){const expiry=await store.get('session:'+await digest(bearer));if(!expiry||expiry<now)return json({},401);return json(await store.get('rows')||[]);}
  return json({},405);
  }catch{return json({error:'server error'},500);}
+}
+
+ 
+// Separate customer identity and test-mode billing; never grants notification access.
+async function billingAccount(req,store,env){
+ const path=new URL(req.url).pathname,origin=req.headers.get('Origin');
+ const allowed=origin===env.ALLOWED_ORIGIN||origin==='http://127.0.0.1:5173'||origin==='http://localhost:5173';
+ const headers={'Cache-Control':'no-store','Access-Control-Allow-Origin':allowed?origin:'null','Access-Control-Allow-Headers':'Authorization, Content-Type','Access-Control-Allow-Methods':'GET, POST, OPTIONS','Vary':'Origin'};
+ const json=(v,status=200)=>Response.json(v,{status,headers});
+ if(!allowed)return json({error:'Forbidden'},403);
+ if(req.method==='OPTIONS')return new Response(null,{headers});
+ try{
+ const bearer=req.headers.get('Authorization')?.replace(/^Bearer /,'')||'';
+ if(path.endsWith('/login')&&req.method==='POST'){
+  // Google ID token supplied by Google Identity Services; validate audience and issuer.
+  if(!env.DNMS_GOOGLE_CLIENT_ID)return json({error:'Google not configured'},503);
+  const d=await req.json();if(typeof d.credential!=='string'||d.credential.length>10000)return json({},400);
+  const result=await fetch('https://oauth2.googleapis.com/tokeninfo?id_token='+encodeURIComponent(d.credential));
+  if(!result.ok)return json({},401);
+  const u=await result.json();
+  if(u.aud!==env.DNMS_GOOGLE_CLIENT_ID||!['accounts.google.com','https://accounts.google.com'].includes(u.iss)||Number(u.exp)*1000<=Date.now()||String(u.email_verified)!=='true'||!u.sub)return json({},401);
+  const id=await digest('google:'+u.sub),token=random();
+  await store.put('customer-session:'+await digest(token),{id,expires:Date.now()+86400000});
+  return json({token});
+ }
+ const session=await store.get('customer-session:'+await digest(bearer));
+ if(!session||session.expires<Date.now())return json({},401);
+ const key='customer:'+session.id;
+ const customer=await store.get(key)||{};
+ const stripe=async(endpoint,body)=>{
+  if(!env.STRIPE_SECRET_KEY?.startsWith('sk_test_'))throw Error('Test Stripe not configured');
+  const res=await fetch('https://api.stripe.com/v1/'+endpoint,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+env.STRIPE_SECRET_KEY,...(body?{'Content-Type':'application/x-www-form-urlencoded'}:{})},body:body?new URLSearchParams(body):undefined});
+  if(!res.ok)throw Error('Stripe request failed');return res.json();
+ };
+ const plans={basic:env.STRIPE_PRICE_BASIC,standard:env.STRIPE_PRICE_STANDARD,premium:env.STRIPE_PRICE_PREMIUM,business:env.STRIPE_PRICE_BUSINESS};
+ if(path.endsWith('/me')&&req.method==='GET'){
+  let level='free';
+  if(customer.stripeId){const data=await stripe('subscriptions?customer='+encodeURIComponent(customer.stripeId)+'&status=all&limit=100');for(const sub of data.data||[]){if(!['active','trialing'].includes(sub.status))continue;for(const item of sub.items?.data||[]){const p=Object.keys(plans).find(k=>plans[k]&&plans[k]===item.price?.id);if(p&&['free','basic','standard','premium','business'].indexOf(p)>['free','basic','standard','premium','business'].indexOf(level))level=p;}}}
+  return json({level,testMode:true});
+ }
+ if(path.endsWith('/checkout')&&req.method==='POST'){
+  const d=await req.json();if(!Object.hasOwn(plans,d.plan)||!plans[d.plan])return json({error:'Plan not configured'},503);
+  if(!env.BILLING_RETURN_URL||!env.STRIPE_SECRET_KEY?.startsWith('sk_test_'))return json({error:'Test billing not configured'},503);
+  // Serialize customer creation; uncertain requests require operator review.
+  const lock=await store.transaction(async tx=>{const c=await tx.get(key)||{};if(c.pending)return false;await tx.put(key,{...c,pending:true});return true;});
+  if(!lock)return json({error:'Checkout already pending'},409);
+  let c=await store.get(key);
+  if(!c.stripeId){const created=await stripe('customers',{'metadata[dnms_id]':session.id});c={...c,stripeId:created.id};await store.put(key,c);}
+  const existing=await stripe('subscriptions?customer='+encodeURIComponent(c.stripeId)+'&status=all&limit=100');
+  if(existing.data?.some(s=>!['canceled','incomplete_expired'].includes(s.status))){await store.put(key,{...c,pending:false});return json({error:'Existing subscription; use portal'},409);}
+  const checkout=await stripe('checkout/sessions',{mode:'subscription',customer:c.stripeId,'line_items[0][price]':plans[d.plan],'line_items[0][quantity]':'1',success_url:env.BILLING_RETURN_URL,cancel_url:env.BILLING_RETURN_URL});
+  await store.put(key,{...c,checkoutId:checkout.id,pending:true});return json({url:checkout.url});
+ }
+ if(path.endsWith('/portal')&&req.method==='POST'&&customer.stripeId&&env.BILLING_RETURN_URL){const portal=await stripe('billing_portal/sessions',{customer:customer.stripeId,return_url:env.BILLING_RETURN_URL});return json({url:portal.url});}
+ return json({},404);
+ }catch{return json({error:'Billing unavailable; contact administrator'},503);}
 }
