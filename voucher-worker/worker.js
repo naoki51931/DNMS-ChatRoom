@@ -105,7 +105,7 @@ async function billingAccount(req,store,env){
   return json({},400);
  }
  const live=env.BILLING_STRIPE_MODE==='live';
- const stripeReady=env.STRIPE_SECRET_KEY?.startsWith(live?'sk_live_':'sk_test_');
+ const stripeReady=typeof env.STRIPE_SECRET_KEY==='string'&&(live?/^(?:sk|rk)_live_/.test(env.STRIPE_SECRET_KEY):/^sk_test_/.test(env.STRIPE_SECRET_KEY));
  const customerKey=id=>(live?'customer-live:':'customer:')+id;
  if(path.endsWith('/call-admit')||path.endsWith('/call-renew')){
   if(req.method!=='POST'||!env.DNMS_CALL_OPERATOR_TOKEN||req.headers.get('Authorization')!=='Bearer '+env.DNMS_CALL_OPERATOR_TOKEN)return json({},403);
