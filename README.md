@@ -255,3 +255,11 @@ active/trialing 等の許可状態と有効期限を明示し、解約予約は�
 3. 権限・利用枠・原価計測、ChatRoomプラン表示と機能制御。
 4. 法人組織・監査・任意バックアップ。
 5. セキュリティレビュー、負荷・障害・決済E2E、ユーザー承認後に本番公開。
+
+
+## Windows PC の X・LINE 通話認証（2026-12-22）
+初回は `start-all.ps1` で管理者キー（DNMS_CALL_OPERATOR_TOKEN）を設定する。既存の `config/secrets.local.json` があれば同じWindowsユーザーで再利用できる。以後は `start-all.ps1` または `npm run dev:pc` で起動し、http://127.0.0.1:5173/ で相手の6桁番号だけを入力する。未設定・復号失敗時は保存ファイルとWindowsアカウントを確認し、必要なら起動スクリプトで再設定する。秘密情報をチャット、ログ、Gitに貼らない。
+
+通話開始・更新はPCサーバーが接続元のWindowsユーザーを照合し、DPAPIで復号したキーを固定の課金Workerにだけ送る。ループバック、Host・Origin一致、同一オリジンのFetch Metadata、専用ヘッダー付きJSON POSTを必須とする。所有者を確認できない場合は拒否する。同じユーザーで動くローカルプログラムと同一オリジンのコードは信頼範囲に入る。Pagesは番号発行のみ対応。従来の本人確認、プラン・残時間判定、更新失敗時の停止を維持する。
+
+`node --experimental-strip-types --test pc-agent/call-auth.test.mjs` で正常系・拒否・漏えい防止を検査する。Windowsでは一時ファイルとテスト用キーでDPAPIとTCP所有者照合も検査する。実通話・本番課金は自動テストの対象外。

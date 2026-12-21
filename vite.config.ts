@@ -1,9 +1,10 @@
+import {callAuth} from './pc-agent/call-auth.mjs';
 import {randomBytes} from 'node:crypto';
 import {mkdirSync,appendFileSync,writeFileSync} from 'node:fs';
 import {defineConfig} from 'vite';
 import {execFile,spawn} from 'node:child_process';
 import {join} from 'node:path';
-export default defineConfig({plugins:[{name:'dnms-android-screen',configureServer(server){
+export default defineConfig({server:{fs:{deny:['.env','.env.*','*.{crt,pem}','**/.git/**','**/secrets.local.json*']}},plugins:[{name:'dnms-android-screen',configureServer(server){
 
  server.middlewares.use('/__dnms/voice/speak',async(req,res)=>{
  const host=req.headers.host??'';
@@ -42,6 +43,7 @@ export default defineConfig({plugins:[{name:'dnms-android-screen',configureServe
  }catch(e){console.warn('[DNMS voice] synthesis failed',e instanceof Error?e.name:'Error');res.statusCode=502;res.end(String(e));}
  });
  if(process.env.DNMS_PC_AGENT!=='1')return;
+ if(process.platform==='win32')server.middlewares.use('/__dnms/call',callAuth());
  // Launch exactly one installed LINE Start-menu entry; no arbitrary commands, recipient or call automation.
  server.middlewares.use('/__dnms/line/pc/open',(req,res)=>{
  const host=req.headers.host??'';
