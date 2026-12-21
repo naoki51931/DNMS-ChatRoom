@@ -66,7 +66,7 @@ export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,
  function refresh(){adminJoin.disabled=!!session||busy;oneCable.disabled=!!session||busy;test.disabled=!!session||busy;pushMode.disabled=!!session||busy||external.checked;external.disabled=!!session||busy;channel.disabled=!!session||busy||!external.checked;barge.disabled=!!session||busy||pushMode.checked;interrupt.disabled=!turn||turn.signal.aborted;consent.disabled=!!session||busy;auto.disabled=!!session||busy||pushMode.checked;handsfree.disabled=!!session||busy||pushMode.checked;listen.disabled=!session||busy||testMode||pushMode.checked||(external.checked&&!externalReady);push.disabled=!session||!pushMode.checked||external.checked||((!testMode||pcBrowserFallback)&&!getRecognizer())||!!queuedSpeech;start.disabled=!!session||busy;end.disabled=!session;send.disabled=!session||busy||testMode||!!ptt;input.disabled=!session;}
  external.onchange=()=>{if(external.checked){pushMode.checked=false;barge.checked=false;auto.checked=true;handsfree.checked=true;}refresh();};pushMode.onchange=refresh;
  start.onclick=async()=>{if(session||busy)return;if(pushMode.checked){if(!getRecognizer()){status.textContent='ブラウザ音声認識非対応：プッシュ時送信をOFFにしてください';return;}if(!confirm('押している間だけPCマイクを使用します。音声認識はブラウザ提供元のサービスに送信される場合があります。開始しますか？'))return;}if(external.checked&&barge.checked){status.textContent='外部通話には出力先指定と自動割り込みOFFが必要です';return;}if(external.checked&&oneCable.checked&&!confirm('Windowsの既定マイクとスピーカーを通話中だけ切り替えます。LINE/Xの音声設定はシステム既定を選択してください。デバイス名の取得に必要な場合はマイク権限を確認します（録音は保存しません）。PCスピーカー上の他アプリ音声も認識対象になるため、他の音声を停止し、相手の同意を確認してください。開始しますか？'))return;session=new AbortController();externalReady=false;callLog('通話開始',external.checked?channel.value:'chatroom');status.textContent=pushMode.checked?'プッシュ通話：ボタンを押して話す':'通話開始（録音ボタンで発話）';refresh();const s=session;if(external.checked){busy=true;refresh();try{
-  const operator=prompt('管理者専用通話認証キー（保存しません）');
+  const operator=operatorInput.value||prompt('管理者専用通話認証キー（保存しません）');operatorInput.value='';
   if(!operator)throw Error('通話本人確認が必要です');
   if(oneCable.checked){await startRoute(s);s.signal.throwIfAborted();}
   else if(!await hasVoiceOutput())throw Error('有効な音声出力先を設定してください');
@@ -74,7 +74,7 @@ export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,
   status.textContent=instruction;
   const instructionClip=await prepareVoice(instruction,token,1,'Neutral',s.signal);
   await playPreparedVoice(instructionClip,s.signal);s.signal.throwIfAborted();
-  const code=prompt('通話相手本人のDMに届いた6桁の認証番号を入力してください（音声入力不可）')?.normalize('NFKC').trim();
+  const code=(codeInput.value||prompt('通話相手本人のDMに届いた6桁の認証番号を入力してください（音声入力不可）'))?.normalize('NFKC').trim();codeInput.value='';
   if(!code||!/^\d{6}$/.test(code))throw Error('通話本人確認が必要です');
   let lease=await callLease(channel.value,operator,{code},s.signal);
   let timer:ReturnType<typeof setTimeout>|undefined,warning:ReturnType<typeof setTimeout>|undefined;
@@ -182,7 +182,15 @@ export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,
  onCallLog(()=>{logArea.value=callLogText();logArea.scrollTop=logArea.scrollHeight;});
  const copyLog=document.createElement('button');copyLog.type='button';copyLog.textContent='ログをコピー';copyLog.onclick=()=>{void navigator.clipboard.writeText(logArea.value).catch(()=>{logArea.focus();logArea.select();});};
  logs.append(logTitle,logArea,copyLog);
- panel.append(title,test,check,consentLabel,pushLabel,autoLabel,handsfreeLabel,bargeLabel,externalLabel,oneCableLabel,adminJoinLabel,channel,output,outputState,start,end,interrupt,listen,input,push,send,status,logs);host.before(hearNao,hearState,panel);refresh();
+ const authBox=document.createElement('div');authBox.style.cssText='border:2px solid #2563eb;border-radius:12px;padding:16px;margin:12px 0;';
+ const authTitle=document.createElement('h3');authTitle.textContent='X・LINE電話の本人確認（管理者側）';
+ const authHelp=document.createElement('p');authHelp.textContent='通話相手がDNMSの料金プランで発行した6桁の番号を入力してから、会話開始を押してください。';
+ const operatorLabel=document.createElement('label');operatorLabel.textContent='管理者専用通話認証キー（6桁番号とは別）';
+ const operatorInput=document.createElement('input');operatorInput.type='password';operatorInput.autocomplete='off';operatorInput.placeholder='管理者専用キー';operatorInput.style.cssText='display:block;width:100%;box-sizing:border-box;padding:12px;margin:8px 0;';operatorLabel.append(operatorInput);
+ const codeLabel=document.createElement('label');codeLabel.textContent='通話相手の6桁の認証番号';
+ const codeInput=document.createElement('input');codeInput.type='text';codeInput.inputMode='numeric';codeInput.autocomplete='off';codeInput.maxLength=6;codeInput.placeholder='123456';codeInput.style.cssText='display:block;width:100%;box-sizing:border-box;padding:14px;font-size:26px;letter-spacing:6px;margin:8px 0;';codeLabel.append(codeInput);
+ authBox.append(authTitle,authHelp,operatorLabel,codeLabel);
+ panel.append(title,test,check,consentLabel,pushLabel,autoLabel,handsfreeLabel,bargeLabel,externalLabel,oneCableLabel,adminJoinLabel,channel,output,outputState,authBox,start,end,interrupt,listen,input,push,send,status,logs);host.before(hearNao,hearState,panel);refresh();
  const activeLine=()=>!!session&&external.checked&&channel.value==='line';
  const manualReady=()=>activeLine()&&externalReady&&!auto.checked&&!handsfree.checked&&!busy;
  return {
