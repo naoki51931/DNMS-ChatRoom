@@ -1,0 +1,15 @@
+const api='https://dnms-voucher.nagineco.workers.dev/billing/account';
+export function mountCallCode(host:HTMLElement){
+ const panel=document.createElement('details'),title=document.createElement('summary');title.textContent='X・LINE通話の本人確認番号';
+ const status=document.createElement('p');panel.append(title);
+ for(const channel of ['x','line']){
+ const b=document.createElement('button');b.type='button';b.textContent=channel.toUpperCase()+' 6桁番号発行';
+ b.onclick=async()=>{b.disabled=true;try{const token=sessionStorage.getItem('dnms.billing.session');if(!token)throw Error('料金プランからGoogleログインしてください');const r=await fetch(api+'/call-code',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({channel})});if(!r.ok)throw Error('番号発行不可 HTTP '+r.status);const d=await r.json();status.textContent='認証番号 '+d.code+'（5分間・1回限り）。通話相手の奈央の管理者にのみ伝えてください。';}catch(e){status.textContent=String(e);}finally{b.disabled=false;}};panel.append(b);
+ }panel.append(status);host.before(panel);
+}
+type Lease={lease:string;until:number;remaining:number;level:string};
+export async function callLease(channel:string,operator:string,body:{code:string}|{lease:string},signal:AbortSignal):Promise<Lease>{
+ const r=await fetch(api+('code'in body?'/call-admit':'/call-renew'),{method:'POST',headers:{Authorization:'Bearer '+operator,'Content-Type':'application/json'},body:JSON.stringify({channel,...body}),signal});
+ if(!r.ok)throw Error('通話認証・利用枠確認失敗 HTTP '+r.status);
+ const d=await r.json();if(typeof d.lease!=='string'||!Number.isFinite(d.until)||d.until<=Date.now()||!Number.isFinite(d.remaining))throw Error('通話許可応答不正');return d;
+}
