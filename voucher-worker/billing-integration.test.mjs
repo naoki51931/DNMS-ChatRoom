@@ -7,11 +7,11 @@ test('billing entitlement integration',async()=>{
  const env={ALLOWED_ORIGIN:'https://example.test',DNMS_GOOGLE_CLIENT_ID:'test-client',STRIPE_SECRET_KEY:'sk_test_mock',STRIPE_PRICE_BASIC:'price_basic',STRIPE_PRICE_STANDARD:'price_standard',STRIPE_PRICE_PREMIUM:'price_premium',STRIPE_PRICE_BUSINESS:'price_business'};
  const worker=new VoucherStore({storage},env);
  const original=globalThis.fetch;
- let subscriptions=[];
+ let subscriptions=[],stripeUnavailable=false;
  globalThis.fetch=async input=>{
   const url=String(input);
   if(url.startsWith('https://oauth2.googleapis.com/tokeninfo?'))return Response.json({aud:'test-client',iss:'https://accounts.google.com',exp:Math.floor(Date.now()/1000)+3600,email_verified:true,sub:'mock-user'});
-  if(url.startsWith('https://api.stripe.com/v1/subscriptions?'))return Response.json({data:subscriptions,has_more:false});
+  if(url.startsWith('https://api.stripe.com/v1/subscriptions?'))return stripeUnavailable?new Response('',{status:503}):Response.json({data:subscriptions,has_more:false});
   throw Error('Unexpected network request');
  };
  try{
@@ -44,5 +44,13 @@ test('billing entitlement integration',async()=>{
   subscriptions[0].status='active';subscriptions[0].livemode=true;
   assert.equal((await (await request('me',token)).json()).level,'free');
   assert.equal((await request('me','invalid')).status,401);
+  for(const channel of ['line','x']){
+   assert.equal((await request('call-code','invalid',{channel})).status,401);
+   assert.equal((await request('call-admit','invalid',{channel,code:'000000'})).status,403);
+   assert.equal((await request('call-renew','invalid',{channel,lease:'invalid'})).status,403);
+  }
+  stripeUnavailable=true;
+  assert.equal((await request('me',token)).ok,false);
+  assert.equal((await request('voice-status',token)).ok,false);
  }finally{globalThis.fetch=original;}
 });
