@@ -174,13 +174,15 @@ async function billingAccount(req,store,env){
   }
   return level;
  };
- if(path.endsWith('/voice-status')&&req.method==='GET'||path.endsWith('/voice-speak')&&req.method==='POST'||path.endsWith('/voice-result')&&req.method==='POST'){
-  const level=await entitlement(),limits={free:0,basic:1800,standard:7200,premium:18000,business:90000},limit=limits[level];
+ if(path.endsWith('/voice-status')&&req.method==='GET'||path.endsWith('/voice-speak')&&req.method==='POST'||path.endsWith('/voice-demo')&&req.method==='POST'||path.endsWith('/voice-result')&&req.method==='POST'){
+  const demo=path.endsWith('/voice-demo'),result=path.endsWith('/voice-result');
+  const level=demo||result?'free':await entitlement(),limits={free:0,basic:1800,standard:7200,premium:18000,business:90000},limit=limits[level];
+  const demoKey='voice-demo:'+session.id+':'+new Date(Date.now()+9*3600000).toISOString().slice(0,10);
   const month=new Date().toISOString().slice(0,7),usageKey='voice-usage:'+session.id+':'+month;
   const online=Date.now()-(await store.get('voice-heartbeat')||0)<20000;
   const enabled=env.DNMS_ENABLE_TEST_VOICE==='1'&&!!env.DNMS_VOICE_AGENT_TOKEN;
-  if(path.endsWith('/voice-status'))return json({level,online,enabled,limitSeconds:limit,usedSeconds:await store.get(usageKey)||0});
-  if(!enabled||!limit)return json({error:'有料音声テスト未許可'},403);
+  if(path.endsWith('/voice-status'))return json({level,online,enabled,limitSeconds:limit,usedSeconds:await store.get(usageKey)||0,demoRemaining:Math.max(0,3-(await store.get(demoKey)||0))});
+  if(!enabled||(!demo&&!result&&!limit))return json({error:'音声利用未許可'},403);
   const d=await req.json();
   if(path.endsWith('/voice-result')){
    const job=await store.get('voice-job');
@@ -191,15 +193,15 @@ async function billingAccount(req,store,env){
    return new Response(job.audio,{headers:{...headers,'Content-Type':'audio/wav'}});
   }
   if(!online)return json({error:'奈央のPCはオフライン'},503);
-  if(typeof d.text!=='string'||!d.text.trim()||d.text.length>80)return json({error:'音声は80文字以内'},400);
+  if(!demo&&(typeof d.text!=='string'||!d.text.trim()||d.text.length>80))return json({error:'音声は80文字以内'},400);
   return store.transaction(async tx=>{
    const old=await tx.get('voice-job');
    if(old&&old.expires>Date.now())return json({error:'音声サーバー使用中'},409);
-   const used=await tx.get(usageKey)||0;
-   if(used+30>limit)return json({error:'月間音声枠上限'},402);
+   const used=await tx.get(demo?demoKey:usageKey)||0;
+   if(demo?used>=3:used+30>limit)return json({error:demo?'本日の無料音声テスト上限（3回）':'月間音声枠上限'},402);
    const id=crypto.randomUUID();
-   await tx.put(usageKey,used+30);
-   await tx.put('voice-job',{id,owner:session.id,text:d.text,state:'queued',expires:Date.now()+120000});
+   await tx.put(demo?demoKey:usageKey,used+(demo?1:30));
+   await tx.put('voice-job',{id,owner:session.id,text:demo?'こんにちは、奈央だよ。私の声、聞こえてる？':d.text,state:'queued',expires:Date.now()+120000});
    return json({id},202);
   });
  }
