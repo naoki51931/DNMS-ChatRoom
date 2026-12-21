@@ -25,7 +25,8 @@ foreach ($name in $names) {
         $changed = $true
     }
     if (!$values[$name]) { throw "$name required" }
-    [Environment]::SetEnvironmentVariable($name,$values[$name],'Process')
+    if ($name -eq 'DNMS_CALL_OPERATOR_TOKEN') { [Environment]::SetEnvironmentVariable($name,$null,'Process') }
+    else { [Environment]::SetEnvironmentVariable($name,$values[$name],'Process') }
 }
 if ($changed) {
     New-Item -ItemType Directory -Force (Split-Path $secretPath -Parent) | Out-Null
@@ -35,6 +36,7 @@ if ($changed) {
     $encryptedValues | ConvertTo-Json | Set-Content -LiteralPath $temp -Encoding UTF8
     Move-Item -LiteralPath $temp -Destination $secretPath -Force
 }
+$values.Clear()
 Write-Host '[READY] Local encrypted secrets loaded' -ForegroundColor Green
 $python = (Get-Command python.exe).Source
 $node = (Get-Command node.exe).Source

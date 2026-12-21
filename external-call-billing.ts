@@ -8,8 +8,10 @@ export function mountCallCode(host:HTMLElement){
  }panel.append(status);host.before(panel);
 }
 type Lease={lease:string;until:number;remaining:number;level:string};
-export async function callLease(channel:string,operator:string,body:{code:string}|{lease:string},signal:AbortSignal):Promise<Lease>{
- const r=await fetch(api+('code'in body?'/call-admit':'/call-renew'),{method:'POST',headers:{Authorization:'Bearer '+operator,'Content-Type':'application/json'},body:JSON.stringify({channel,...body}),signal});
+export async function callLease(channel:string,body:{code:string}|{lease:string},signal:AbortSignal):Promise<Lease>{
+ if(!['http://127.0.0.1:5173','http://localhost:5173'].includes(location.origin))throw Error('管理者通話はローカルPC専用です');
+ const r=await fetch('/__dnms/call'+('code'in body?'/call-admit':'/call-renew'),{method:'POST',redirect:'error',mode:'same-origin',headers:{'X-DNMS-Call':'1','Content-Type':'application/json'},body:JSON.stringify({channel,...body}),signal});
+ if(r.status===503)throw Error('管理者専用通話認証キーが未設定または復号できません。同じWindowsユーザーで start-all.ps1 の設定を確認してください。');
  if(!r.ok)throw Error('通話認証・利用枠確認失敗 HTTP '+r.status);
  const d=await r.json();if(typeof d.lease!=='string'||!d.lease.trim()||!Number.isFinite(d.until)||d.until<=Date.now()||d.until>Date.now()+65000||!Number.isSafeInteger(d.remaining)||d.remaining<=0||!Object.hasOwn({free:300,basic:1800,standard:7200,premium:18000,business:90000},d.level)||d.remaining>({free:300,basic:1800,standard:7200,premium:18000,business:90000} as Record<string,number>)[d.level]||('lease'in body&&d.lease!==body.lease))throw Error('通話許可応答不正');return d;
 }
