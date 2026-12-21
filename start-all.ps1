@@ -11,6 +11,33 @@ $node = (Get-Command node.exe).Source
 $logDir = Join-Path $PSScriptRoot 'logs\start-all'
 New-Item -ItemType Directory -Force $logDir | Out-Null
 $services = @()
+$logOffsets = @{}
+$colors = @{'voice-model'='Cyan';'chatroom-pc'='Green';'remote-voice'='Magenta'}
+function Show-ServiceLogs {
+    foreach ($s in $services) {
+        foreach ($kind in @('out','err')) {
+            $path = Join-Path $logDir ($s.Name+'.'+$kind+'.log')
+            if (!(Test-Path $path)) { continue }
+            $stream = $null; $reader = $null
+            try {
+                $stream = [System.IO.File]::Open($path,'Open','Read','ReadWrite')
+                $offset = [long]$logOffsets[$path]
+                if ($offset -gt $stream.Length) { $offset = 0 }
+                $stream.Position = $offset
+                $reader = New-Object System.IO.StreamReader($stream,[System.Text.Encoding]::UTF8)
+                $chunk = $reader.ReadToEnd()
+                $logOffsets[$path] = $stream.Position
+                if ($chunk) {
+                    foreach ($line in ($chunk -split "\r?\n")) {
+                        if (!$line.Trim()) { continue }
+                        $color = $colors[$s.Name]; if ($kind -eq 'err') { $color = 'Yellow' }
+                        Write-Host ('[{0:HH:mm:ss}][{1}][{2}] {3}' -f (Get-Date),$s.Name,$kind,$line) -ForegroundColor $color
+                    }
+                }
+            } catch [System.IO.IOException] {} finally { if ($reader) { $reader.Dispose() } elseif ($stream) { $stream.Dispose() } }
+        }
+    }
+}
 function Test-Voice {
     try { $m = Invoke-RestMethod 'http://127.0.0.1:5000/models/info' -TimeoutSec 3
         return [bool]($m.PSObject.Properties | Where-Object { $_.Value.model_path -match '[\\/]nao[\\/]nao\.onnx$' })
@@ -20,6 +47,7 @@ function Add-Service($name,$exe,$arguments,$directory) {
     $script:services += [pscustomobject]@{Name=$name;Exe=$exe;Arguments=$arguments;Directory=$directory;Process=$null;Next=[datetime]::MinValue;Restarts=0}
 }
 function Start-ServiceProcess($s) {
+    foreach ($kind in @('out','err')) { $logOffsets[(Join-Path $logDir ($s.Name+'.'+$kind+'.log'))] = 0 }
     $s.Process = Start-Process -FilePath $s.Exe -ArgumentList $s.Arguments -WorkingDirectory $s.Directory -NoNewWindow -PassThru -RedirectStandardOutput (Join-Path $logDir ($s.Name+'.out.log')) -RedirectStandardError (Join-Path $logDir ($s.Name+'.err.log'))
     Write-Host "[START] $($s.Name) PID=$($s.Process.Id)" -ForegroundColor Green
 }
@@ -37,6 +65,7 @@ try {
         $deadline = (Get-Date).AddMinutes(5)
         while (!(Test-Voice)) {
             if ($services[-1].Process.HasExited -or (Get-Date) -gt $deadline) { throw "Voice startup failed; inspect $logDir" }
+            Show-ServiceLogs
             Start-Sleep 3
         }
     } else { Write-Host '[READY] Existing Nao voice server (not managed)' -ForegroundColor Green }
@@ -58,7 +87,8 @@ try {
                 }
             }
         }
-        Start-Sleep 2
+        Show-ServiceLogs
+        Start-Sleep 1
     }
 } finally {
     foreach ($s in $services) {
