@@ -13,7 +13,15 @@ def request(action, job="", data=b""):
         return res.read(65536)
 
 def synth(text):
-    query = urllib.parse.urlencode({"text": text, "model_id": 0, "speaker_id": 0,
+    with urllib.request.urlopen("http://127.0.0.1:5000/models/info", timeout=15) as res:
+        models = json.load(res)
+    matches = [(mid, model) for mid, model in models.items()
+               if str(model.get("model_path", "")).replace("\\", "/").split("/")[-2:] == ["nao", "nao.onnx"]
+               and "nao" in model.get("spk2id", {})]
+    if len(matches) != 1:
+        raise ValueError("Nao ONNX model missing or ambiguous")
+    mid, model = matches[0]
+    query = urllib.parse.urlencode({"text": text, "model_id": int(mid), "speaker_id": model["spk2id"]["nao"],
                                    "style": "Neutral", "language": "JP"})
     with urllib.request.urlopen("http://127.0.0.1:5000/voice?" + query, timeout=85) as res:
         data = res.read(1800001)
@@ -30,7 +38,8 @@ while True:
         if job.get("id"):
             try:
                 audio = synth(job["text"])
-            except Exception:
+            except Exception as exc:
+                print("Nao synthesis failed:", type(exc).__name__, str(exc) if isinstance(exc, ValueError) else "", flush=True)
                 request("fail", job["id"])
             else:
                 request("complete", job["id"], audio)
