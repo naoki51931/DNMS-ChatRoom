@@ -35,7 +35,7 @@ export function mountXOutgoing(panel:HTMLElement,form:HTMLElement,field:HTMLInpu
  picker.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();target.focus();closeHistory();}else if(e.key==='ArrowDown'&&e.target===target){e.preventDefault();if(menu.hidden)showHistory();menu.querySelector('button')?.focus();}});
  document.addEventListener('pointerdown',e=>{if(!picker.contains(e.target as Node))closeHistory();});
  picker.append(target,menu);
- let busy=false,confirmedPeer='';
+ let busy=false,confirmedPeer='',confirmedContact:{target?:string;name?:string;handle?:string;avatar?:string}|undefined;
  const getTarget=()=>xCallTarget(target.value);
  const getRuntime=()=>(window as unknown as {chrome?:{runtime?:Runtime}}).chrome?.runtime;
  const connectionError=(error?:string)=>'拡張機能との通信失敗：'+(error||'応答なし')+'。Chromeの拡張機能を再読み込みし、ChatRoomを更新してください。';
@@ -56,7 +56,7 @@ export function mountXOutgoing(panel:HTMLElement,form:HTMLElement,field:HTMLInpu
  };
  function openManual(){
   const t=getTarget();if(!t){status.textContent='相手のDM URLまたは @アカウントを入力してください';return;}
-  window.open(t.url,'_blank','noopener,noreferrer');status.textContent='Xで宛先とアカウントを確認し、音声通話を発信してください。接続後に会話開始を押してください。';
+  confirmedPeer=t.kind==='dm'?t.url:t.label;confirmedContact=undefined;window.open(t.url,'_blank','noopener,noreferrer');status.textContent='Xで宛先とアカウントを確認し、音声通話を発信してください。接続後に会話開始を押してください。';
  }
  manual.onclick=()=>{selectLog();openManual();};
  function requestCall(){
@@ -74,7 +74,7 @@ export function mountXOutgoing(panel:HTMLElement,form:HTMLElement,field:HTMLInpu
    switch(response?.status){
     case 'clicked':{
      const c=response.contact;
-     confirmedPeer=t?.url||c?.target||'';
+     confirmedPeer=t?.url||c?.target||'';confirmedContact=c;
      // Use the explicit DM target if available; current-tab calls need a confirmed identity from X.
      const saved=rememberXCall({target:t?.url||c?.target,name:c?.name,handle:c?.handle,avatar:c?.avatar,at:Date.now()});
      status.textContent='Xの音声通話ボタンを操作しました。相手が出たことを確認し、会話開始を押してください。'+(saved?'（発信履歴に保存）':'（宛先不明または保存不可）');break;
@@ -92,7 +92,7 @@ export function mountXOutgoing(panel:HTMLElement,form:HTMLElement,field:HTMLInpu
  dial.onclick=requestCall;
  const connectedState=document.createElement('p');connectedState.setAttribute('role','status');
  const reportConnected=(message:string)=>{connectedState.textContent=message;status.textContent=message;};
- connected.onclick=()=>{if(busy){reportConnected('X発信処理中です。完了後に押してください。');return;}reportConnected('X接続確認を開始します。');if(!confirm('Xの音声通話は接続済みで、相手はAIとの通話に同意していますか？')){reportConnected('会話開始をキャンセルしました。');return;}reportConnected('奈央の会話開始を要求しました。音声通話欄で本人確認と進捗を確認してください。');window.dispatchEvent(new CustomEvent('dnms-x-call-connected'));};
+ connected.onclick=()=>{if(busy){reportConnected('X発信処理中です。完了後に押してください。');return;}reportConnected('X接続確認を開始します。');if(!confirm('Xの音声通話は接続済みで、相手はAIとの通話に同意していますか？')){reportConnected('会話開始をキャンセルしました。');return;}const t=getTarget();const peer=confirmedPeer||(t?.kind==='dm'?t.url:t?.label);const saved=peer?rememberXCall({...confirmedContact,target:peer,at:Date.now()}):false;reportConnected('奈央の会話開始を要求しました。音声通話欄で本人確認と進捗を確認してください。'+(saved?'（発信履歴に保存）':'（宛先不明または履歴保存不可）'));window.dispatchEvent(new CustomEvent('dnms-x-call-connected'));};
  panel.append(picker,diagnose,dial,manual,connected,connectedState,hint);
  const billingLink=document.createElement('a');billingLink.href='#billing';billingLink.textContent='料金プラン・アップグレード';billingLink.style.cssText='display:block;margin:8px 0;text-decoration:underline';billingLink.onclick=e=>{e.preventDefault();window.dispatchEvent(new Event('dnms-open-billing'));};panel.append(billingLink);
  
