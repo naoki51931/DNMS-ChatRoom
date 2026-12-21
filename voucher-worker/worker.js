@@ -1,5 +1,15 @@
 export default {async fetch(req,env){
  const route=new URL(req.url).pathname;
+ const ip=req.headers.get('CF-Connecting-IP');
+ const blocked=(env.DNMS_BLOCKED_IPS||'').split(/[\s,]+/).filter(Boolean);
+ if(ip&&blocked.includes(ip))return new Response('Forbidden',{status:403});
+ const limits={'/billing/account/login':20,'/billing/account/checkout':10,'/billing/account/call-code':15,'/billing/account/call-admit':30,'/billing/account/voice-demo':30,'/auth/start':20};
+ if(req.method==='POST'&&Object.hasOwn(limits,route)){
+  if(!ip)return new Response('Forbidden',{status:403});
+  const guard=env.VOUCHERS.get(env.VOUCHERS.idFromName('ip-guard:'+await digest(ip)));
+  const result=await guard.fetch(new Request('https://internal/ip-guard',{method:'POST',body:JSON.stringify({route,limit:limits[route]})}));
+  if(!result.ok)return new Response('Too many requests',{status:429,headers:{'Retry-After':'600','Access-Control-Allow-Origin':env.ALLOWED_ORIGIN,'Cache-Control':'no-store'}});
+ }
  if(route.startsWith('/billing/account/'))return env.VOUCHERS.get(env.VOUCHERS.idFromName('billing')).fetch(req);
  if(['/auth/start','/auth/callback','/auth/poll','/notifications'].includes(route))return env.VOUCHERS.get(env.VOUCHERS.idFromName('notifications')).fetch(req);
  const origin=req.headers.get('Origin');
@@ -19,6 +29,11 @@ export class VoucherStore{
  async fetch(req){
  const json=(v,status=200)=>Response.json(v,{status});
  const path=new URL(req.url).pathname;
+ if(path==='/ip-guard'){
+  const {route,limit}=await req.json();const now=Date.now();
+  const ok=await this.ctx.storage.transaction(async tx=>{const k='rate:'+route;let v=await tx.get(k);if(!v||v.until<=now)v={count:0,until:now+600000};if(v.count>=limit)return false;v.count++;await tx.put(k,v);return true;});
+  return json({},ok?200:429);
+ }
  if(path.startsWith('/billing/account/'))return billingAccount(req,this.ctx.storage,this.env);
  if(['/auth/start','/auth/callback','/auth/poll','/notifications'].includes(path))return notification(req,this.ctx.storage,this.env);
  if(path==='/issue'||path==='/test-issue'){
