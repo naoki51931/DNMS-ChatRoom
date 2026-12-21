@@ -8,7 +8,7 @@ export type PushRecognizer={
 export function createPushRecognition(rec:PushRecognizer,callbacks:{
  draft:(text:string)=>void;finish:(text:string,error?:string)=>void;filter:(text:string)=>string;
 },timeoutMs=5000){
- let held=true,finished=false,ended=false,started=false,text='',draft='';
+ let held=true,finished=false,ended=false,started=false,text='',draft='',hasFinal=false;
  let timer:ReturnType<typeof setTimeout>|undefined;
  const finish=(value:string,error?:string,abort=false)=>{
   if(finished)return;finished=true;clearTimeout(timer);
@@ -21,16 +21,17 @@ export function createPushRecognition(rec:PushRecognizer,callbacks:{
  rec.onresult=e=>{
   if(finished||ended)return;
   const results=Array.from(e.results);
+  hasFinal=results.some(v=>v.isFinal);
   text=callbacks.filter(results.filter(v=>v.isFinal).map(v=>v[0].transcript).join('').trim());
   draft=callbacks.filter(results.map(v=>v[0].transcript).join('').trim());callbacks.draft(draft);
  };
- rec.onerror=e=>{if(e.error==='no-speech'){ended=true;if(!held)finish(text||draft,undefined,true);return;}finish('','マイク認識: '+e.error,true);};
- rec.onend=()=>{ended=true;if(!held)finish(text||draft);};
+ rec.onerror=e=>{if(e.error==='no-speech'){ended=true;if(!held)finish(text||(!hasFinal?draft:''),undefined,true);return;}finish('','マイク認識: '+e.error,true);};
+ rec.onend=()=>{ended=true;if(!held)finish(text||(!hasFinal?draft:''));};
  return {
   start(){try{rec.start();}catch(e){finish('',String(e),true);}},
   release(){
    if(!held||finished)return;held=false;
-   if(ended){finish(text||draft,undefined,true);return;}
+   if(ended){finish(text||(!hasFinal?draft:''),undefined,true);return;}
    // If permission/start is still pending, do not allow a late microphone start.
    if(!started){finish('',undefined,true);return;}
    timer=setTimeout(()=>finish('','音声認識の終了待ちタイムアウト',true),timeoutMs);
