@@ -1,5 +1,5 @@
 """Run on the model PC only. No listening socket or public tunnel."""
-import os, time, json, urllib.request, urllib.parse, wave, io
+import os, time, json, urllib.request, urllib.parse, urllib.error, wave, io
 
 BASE = "https://dnms-voucher.nagineco.workers.dev/billing/account/voice-agent"
 TOKEN = os.environ["DNMS_VOICE_AGENT_TOKEN"]
@@ -33,6 +33,10 @@ while True:
                 request("fail", job["id"])
             else:
                 request("complete", job["id"], audio)
+    except urllib.error.HTTPError as exc:
+        hints = {401: "Authentication required", 403: "Check matching DNMS_VOICE_AGENT_TOKEN on PC and Cloudflare", 404: "Check Worker deployment and voice-agent route", 429: "Rate limited", 500: "Worker internal error", 503: "Service unavailable"}
+        print(f"Voice bridge unavailable: HTTP {exc.code} - {hints.get(exc.code, 'Unexpected HTTP response')}", flush=True)
+        exc.close()
     except Exception as exc:
         print("Voice bridge unavailable:", type(exc).__name__, flush=True)
     time.sleep(2)
