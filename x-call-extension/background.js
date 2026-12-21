@@ -77,10 +77,32 @@ async function dial(url,useCurrent=false){
  }
  return {status:'manual',reason:'load-timeout'};
 }
+async function readVerificationDM(peer,since){
+ const target=xCallTarget(peer);
+ if(!target||target.kind!=='dm'||!Number.isFinite(since)||Date.now()-since>300000)return {status:'invalid'};
+ const tabs=(await chrome.tabs.query({url:['https://x.com/i/chat*','https://x.com/messages*']})).filter(t=>xCallTarget(t.url)?.url===target.url);
+ if(tabs.length!==1||tabs[0].id===undefined)return {status:'unavailable'};
+ const [result]=await chrome.scripting.executeScript({target:{tabId:tabs[0].id},func:(expected,since)=>{
+  if(location.origin!=='https://x.com'||location.pathname.replace(/\/$/,'')!==new URL(expected).pathname.replace(/\/$/,''))return [];
+  const rows=Array.from(document.querySelectorAll('[data-testid="messageEntry"]'));
+  return rows.flatMap(row=>{
+   // Require explicit incoming direction, stable ID and machine-readable timestamp.
+   if(row.getAttribute('data-message-direction')!=='incoming')return [];
+   const id=row.getAttribute('data-message-id'),time=row.querySelector('time[datetime]'),body=row.querySelector('[data-testid="messageText"]');
+   const receivedAt=Date.parse(time?.getAttribute('datetime')||'');
+   const text=body?.textContent?.normalize('NFKC').trim()||'';
+   if(!id||!Number.isFinite(receivedAt)||receivedAt<since||receivedAt>Date.now())return [];
+   if(!/^(?:認証番号\s*(?:[:：]|は)?\s*)?[0-9]{6}(?:\s*です[。.]?)?$/.test(text))return [];
+   return [{id,channel:'x',peerId:expected,incoming:true,receivedAt,text}];
+  });
+ },args:[target.url,since]});
+ return {status:'ok',messages:result?.result||[]};
+}
 chrome.runtime.onMessageExternal.addListener((message,sender,respond)=>{
  let origin;try{origin=new URL(sender.url).origin;}catch{return false;}
  if(!allowed.has(origin))return false;
  if(message?.action==='dnms-x-call-ping'){respond({status:'ready',version:chrome.runtime.getManifest().version});return false;}
+ if(message?.action==='dnms-x-read-verification'){readVerificationDM(message.peer,message.since).then(respond,()=>respond({status:'unavailable'}));return true;}
  if(message?.action!=='dnms-x-audio-call')return false;
  if(active){respond({status:'busy'});return false;}
  active=true;
