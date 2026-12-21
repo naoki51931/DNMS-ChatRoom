@@ -100,7 +100,9 @@ test('LINE manual mode routes recognition, response and history as LINE; cannot 
   assert.match(controls.end(),/開始されていません/);
   assert.match(controls.connect(true),/LINEの音声経路/);
   for(let i=0;i<100&&!requests.some(r=>r.url.endsWith('/external-check'));i++)await new Promise(r=>setTimeout(r,5));
-  for(let i=0;i<100&&!callLogText().includes('送話テスト再生完了');i++)await new Promise(r=>setTimeout(r,5));
+  const listenButton=host.panel.children.find(e=>e?.textContent==='発話録音・認識');
+  for(let i=0;i<200&&listenButton.disabled;i++)await new Promise(r=>setTimeout(r,5));
+  assert.equal(listenButton.disabled,false,'manual recording becomes available after startup playback');
   assert.equal(requests.find(r=>r.url.endsWith('/external-check')).body.channel,'line');
   assert.deepEqual(greetings,[]); // diagnostic playback is not conversation history
   assert.equal(requests.filter(r=>r.url.endsWith('/listen')).length,0);
