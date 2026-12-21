@@ -14,3 +14,6 @@ reasoning.ts
 generation.ts
 
 /voice-models/
+
+/config/secrets.local.json
+/config/secrets.local.json.*
