@@ -103,34 +103,46 @@ async function billingAccount(req,store,env){
  if(!session||session.expires<Date.now())return json({},401);
  const key='customer:'+session.id;
  const customer=await store.get(key)||{};
- const usageKey='account-usage:'+session.id;
- if(path.endsWith('/usage')&&req.method==='GET'){
-  const usage=await store.get(usageKey)||{usd:0,pending:false};
-  return json({usedUsd:usage.usd,limitUsd:2,blocked:usage.usd>=2||usage.pending});
- }
- if(path.endsWith('/chat')&&req.method==='POST'){
-  if(!env.OPENROUTER_KEY||!env.BILLING_FREE_MODEL)return json({error:{message:'無料AIサービス未設定'}},503);
-  const raw=await req.text();if(raw.length>100000)return json({},413);
-  const d=JSON.parse(raw);
-  if(!Array.isArray(d.messages)||d.messages.length>30||d.messages.some(m=>!['system','user','assistant'].includes(m.role)||typeof m.content!=='string'))return json({},400);
-  const admitted=await store.transaction(async tx=>{const u=await tx.get(usageKey)||{usd:0,pending:false};if(u.pending||u.usd>=2)return false;await tx.put(usageKey,{...u,pending:true});return true;});
-  if(!admitted)return json({error:{code:'DNMS_BILLING_LIMIT',message:'無料利用枠の上限または利用額確認待ち'}},402);
-  const res=await fetch('https://openrouter.ai/api/v1/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+env.OPENROUTER_KEY,'Content-Type':'application/json'},body:JSON.stringify({model:env.BILLING_FREE_MODEL,messages:d.messages,max_tokens:1024,usage:{include:true},stream:false})});
-  const body=await res.text();let cost;try{cost=JSON.parse(body).usage?.cost;}catch{}
-  if(typeof cost==='number'&&Number.isFinite(cost)&&cost>=0)await store.transaction(async tx=>{const u=await tx.get(usageKey);await tx.put(usageKey,{usd:u.usd+cost,pending:false});});
-  return new Response(body,{status:res.status,headers:{...headers,'Content-Type':'application/json'}});
- }
-
  const stripe=async(endpoint,body)=>{
   if(!env.STRIPE_SECRET_KEY?.startsWith('sk_test_'))throw Error('Test Stripe not configured');
   const res=await fetch('https://api.stripe.com/v1/'+endpoint,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+env.STRIPE_SECRET_KEY,...(body?{'Content-Type':'application/x-www-form-urlencoded'}:{})},body:body?new URLSearchParams(body):undefined});
   if(!res.ok)throw Error('Stripe request failed');return res.json();
  };
  const plans={basic:env.STRIPE_PRICE_BASIC,standard:env.STRIPE_PRICE_STANDARD,premium:env.STRIPE_PRICE_PREMIUM,business:env.STRIPE_PRICE_BUSINESS};
- if(path.endsWith('/me')&&req.method==='GET'){
+ const ranks=['free','basic','standard','premium','business'];
+ const entitlement=async()=>{
   let level='free';
-  if(customer.stripeId){const data=await stripe('subscriptions?customer='+encodeURIComponent(customer.stripeId)+'&status=all&limit=100');for(const sub of data.data||[]){if(!['active','trialing'].includes(sub.status))continue;for(const item of sub.items?.data||[]){const p=Object.keys(plans).find(k=>plans[k]&&plans[k]===item.price?.id);if(p&&['free','basic','standard','premium','business'].indexOf(p)>['free','basic','standard','premium','business'].indexOf(level))level=p;}}}
-  return json({level,testMode:true});
+  if(customer.stripeId){
+   const data=await stripe('subscriptions?customer='+encodeURIComponent(customer.stripeId)+'&status=all&limit=100');
+   if(data.has_more)throw Error('Subscription list incomplete');
+   for(const sub of data.data||[]){if(sub.status!=='active'||sub.livemode!==false)continue;for(const item of sub.items?.data||[]){const p=Object.keys(plans).find(k=>plans[k]&&plans[k]===item.price?.id);if(p&&ranks.indexOf(p)>ranks.indexOf(level))level=p;}}
+  }
+  return level;
+ };
+ if(path.endsWith('/me')&&req.method==='GET')return json({level:await entitlement(),testMode:true});
+ if((path.endsWith('/usage')&&req.method==='GET')||(path.endsWith('/chat')&&req.method==='POST')){
+  const level=await entitlement(),paid=level!=='free';
+  // Test subscriptions must never unlock a real-cost key by default.
+  const limits={basic:2,standard:6,premium:10,business:60};
+  const limit=paid?limits[level]:2;
+  const month=new Date().toISOString().slice(0,7);
+  const usageKey=paid?'account-paid-usage:'+session.id+':'+month:'account-usage:'+session.id;
+  const apiKey=paid?(env.BILLING_ENABLE_PAID_TEST_AI==='1'?env.OPENROUTER_PAID_KEY:null):env.OPENROUTER_KEY;
+  const model=paid?env.BILLING_PAID_MODEL:env.BILLING_FREE_MODEL;
+  if(path.endsWith('/usage')){
+   const usage=await store.get(usageKey)||{usd:0,pending:false};
+   return json({level,usedUsd:usage.usd,limitUsd:limit,blocked:usage.usd>=limit||usage.pending,available:!!(apiKey&&model),period:paid?month:'lifetime'});
+  }
+  if(!apiKey||!model)return json({error:{message:'AIサービス未設定またはテスト有料AI無効'}},503);
+  const raw=await req.text();if(raw.length>100000)return json({},413);
+  const d=JSON.parse(raw);
+  if(!Array.isArray(d.messages)||d.messages.length>30||d.messages.some(m=>!m||!['system','user','assistant'].includes(m.role)||typeof m.content!=='string'))return json({},400);
+  const admitted=await store.transaction(async tx=>{const u=await tx.get(usageKey)||{usd:0,pending:false};if(u.pending||u.usd>=limit)return false;await tx.put(usageKey,{...u,pending:true});return true;});
+  if(!admitted)return json({error:{code:'DNMS_BILLING_LIMIT',message:'利用枠の上限または利用額確認待ち'}},402);
+  const res=await fetch('https://openrouter.ai/api/v1/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+apiKey,'Content-Type':'application/json'},body:JSON.stringify({model,messages:d.messages,max_tokens:1024,usage:{include:true},stream:false})});
+  const body=await res.text();let cost;try{cost=JSON.parse(body).usage?.cost;}catch{}
+  if(typeof cost==='number'&&Number.isFinite(cost)&&cost>=0)await store.transaction(async tx=>{const u=await tx.get(usageKey);await tx.put(usageKey,{usd:u.usd+cost,pending:false});});
+  return new Response(body,{status:res.status,headers:{...headers,'Content-Type':'application/json'}});
  }
  if(path.endsWith('/checkout')&&req.method==='POST'){
   if(customer.pending&&customer.checkoutId){
