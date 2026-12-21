@@ -86,7 +86,7 @@ async function billingAccount(req,store,env){
  if(req.method==='OPTIONS')return new Response(null,{headers});
  try{
  const bearer=req.headers.get('Authorization')?.replace(/^Bearer /,'')||'';
- if(path.endsWith('/config')&&req.method==='GET')return json({clientId:env.DNMS_GOOGLE_CLIENT_ID||'',testMode:true,ready:!!(env.STRIPE_SECRET_KEY?.startsWith('sk_test_')&&env.BILLING_RETURN_URL)});
+ if(path.endsWith('/config')&&req.method==='GET')return json({clientId:env.DNMS_GOOGLE_CLIENT_ID||'',testMode:true,ready:!!(env.STRIPE_SECRET_KEY?.startsWith('sk_test_')&&env.BILLING_RETURN_URL&&env.DNMS_GOOGLE_CLIENT_ID&&[env.STRIPE_PRICE_BASIC,env.STRIPE_PRICE_STANDARD,env.STRIPE_PRICE_PREMIUM,env.STRIPE_PRICE_BUSINESS].every(p=>typeof p==='string'&&p.startsWith('price_')))});
  if(path.endsWith('/login')&&req.method==='POST'){
   // Google ID token supplied by Google Identity Services; validate audience and issuer.
   if(!env.DNMS_GOOGLE_CLIENT_ID)return json({error:'Google not configured'},503);
@@ -135,8 +135,8 @@ async function billingAccount(req,store,env){
   }
   if(!apiKey||!model)return json({error:{message:'AIサービス未設定またはテスト有料AI無効'}},503);
   const raw=await req.text();if(raw.length>100000)return json({},413);
-  const d=JSON.parse(raw);
-  if(!Array.isArray(d.messages)||d.messages.length>30||d.messages.some(m=>!m||!['system','user','assistant'].includes(m.role)||typeof m.content!=='string'))return json({},400);
+  let d;try{d=JSON.parse(raw);}catch{return json({error:'Invalid JSON'},400);}
+  if(!d||!Array.isArray(d.messages)||d.messages.length>30||d.messages.some(m=>!m||!['system','user','assistant'].includes(m.role)||typeof m.content!=='string'))return json({},400);
   const admitted=await store.transaction(async tx=>{const u=await tx.get(usageKey)||{usd:0,pending:false};if(u.pending||u.usd>=limit)return false;await tx.put(usageKey,{...u,pending:true});return true;});
   if(!admitted)return json({error:{code:'DNMS_BILLING_LIMIT',message:'利用枠の上限または利用額確認待ち'}},402);
   const res=await fetch('https://openrouter.ai/api/v1/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+apiKey,'Content-Type':'application/json'},body:JSON.stringify({model,messages:d.messages,max_tokens:1024,usage:{include:true},stream:false})});
@@ -158,6 +158,7 @@ async function billingAccount(req,store,env){
   let c=await store.get(key);
   if(!c.stripeId){const created=await stripe('customers',{'metadata[dnms_id]':session.id});c={...c,stripeId:created.id};await store.put(key,c);}
   const existing=await stripe('subscriptions?customer='+encodeURIComponent(c.stripeId)+'&status=all&limit=100');
+  if(existing.has_more)throw Error('Subscription list incomplete');
   if(existing.data?.some(s=>!['canceled','incomplete_expired'].includes(s.status))){await store.put(key,{...c,pending:false});return json({error:'Existing subscription; use portal'},409);}
   const checkout=await stripe('checkout/sessions',{mode:'subscription',customer:c.stripeId,'line_items[0][price]':plans[d.plan],'line_items[0][quantity]':'1',success_url:env.BILLING_RETURN_URL,cancel_url:env.BILLING_RETURN_URL});
   await store.put(key,{...c,checkoutId:checkout.id,pending:true});return json({url:checkout.url});
