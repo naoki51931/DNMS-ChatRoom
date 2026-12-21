@@ -151,7 +151,7 @@ async function billingAccount(req,store,env){
   const u=await result.json();
   if(u.aud!==env.DNMS_GOOGLE_CLIENT_ID||!['accounts.google.com','https://accounts.google.com'].includes(u.iss)||Number(u.exp)*1000<=Date.now()||String(u.email_verified)!=='true'||!u.sub)return json({},401);
   const id=await digest('google:'+u.sub),token=random();
-  await store.put('customer-session:'+await digest(token),{id,expires:Date.now()+86400000});
+  await store.put('customer-session:'+await digest(token),{id,email:String(u.email||'').trim().toLowerCase(),expires:Date.now()+86400000});
   return json({token});
  }
  const session=await store.get('customer-session:'+await digest(bearer));
@@ -177,11 +177,12 @@ async function billingAccount(req,store,env){
  if(path.endsWith('/voice-status')&&req.method==='GET'||path.endsWith('/voice-speak')&&req.method==='POST'||path.endsWith('/voice-demo')&&req.method==='POST'||path.endsWith('/voice-result')&&req.method==='POST'){
   const demo=path.endsWith('/voice-demo'),result=path.endsWith('/voice-result');
   const level=demo||result?'free':await entitlement(),limits={free:0,basic:1800,standard:7200,premium:18000,business:90000},limit=limits[level];
+  const unlimitedDemo=!!env.DNMS_UNLIMITED_DEMO_EMAIL&&session.email===env.DNMS_UNLIMITED_DEMO_EMAIL.trim().toLowerCase();
   const demoKey='voice-demo:'+session.id+':'+new Date(Date.now()+9*3600000).toISOString().slice(0,10);
   const month=new Date().toISOString().slice(0,7),usageKey='voice-usage:'+session.id+':'+month;
   const online=Date.now()-(await store.get('voice-heartbeat')||0)<20000;
   const enabled=env.DNMS_ENABLE_TEST_VOICE==='1'&&!!env.DNMS_VOICE_AGENT_TOKEN;
-  if(path.endsWith('/voice-status'))return json({level,online,enabled,limitSeconds:limit,usedSeconds:await store.get(usageKey)||0,demoRemaining:Math.max(0,3-(await store.get(demoKey)||0))});
+  if(path.endsWith('/voice-status'))return json({level,online,enabled,limitSeconds:limit,usedSeconds:await store.get(usageKey)||0,demoUnlimited:unlimitedDemo,demoRemaining:unlimitedDemo?null:Math.max(0,3-(await store.get(demoKey)||0))});
   if(!enabled||(!demo&&!result&&!limit))return json({error:'音声利用未許可'},403);
   const d=await req.json();
   if(path.endsWith('/voice-result')){
@@ -198,9 +199,9 @@ async function billingAccount(req,store,env){
    const old=await tx.get('voice-job');
    if(old&&old.expires>Date.now())return json({error:'音声サーバー使用中'},409);
    const used=await tx.get(demo?demoKey:usageKey)||0;
-   if(demo?used>=3:used+30>limit)return json({error:demo?'本日の無料音声テスト上限（3回）':'月間音声枠上限'},402);
+   if(demo?(!unlimitedDemo&&used>=3):used+30>limit)return json({error:demo?'本日の無料音声テスト上限（3回）':'月間音声枠上限'},402);
    const id=crypto.randomUUID();
-   await tx.put(demo?demoKey:usageKey,used+(demo?1:30));
+   if(!demo||!unlimitedDemo)await tx.put(demo?demoKey:usageKey,used+(demo?1:30));
    await tx.put('voice-job',{id,owner:session.id,text:demo?'こんにちは、奈央だよ。私の声、聞こえてる？':d.text,state:'queued',expires:Date.now()+120000});
    return json({id},202);
   });
