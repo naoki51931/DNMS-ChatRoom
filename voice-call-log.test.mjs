@@ -5,7 +5,7 @@ import {callLogText} from './voice-call-log.ts';
 class Elem {
  children=[];style={};value='';textContent='';disabled=false;checked=false;
  append(...nodes){this.children.push(...nodes);}
- before(node){this.panel=node;}
+ before(...nodes){this.panel=nodes.at(-1);}
  setAttribute(){}
  scrollIntoView(){}
  focus(){}
@@ -16,9 +16,11 @@ const events=new Map();
 globalThis.window={addEventListener:(name,fn)=>events.set(name,fn)};
 globalThis.document={createElement:()=>new Elem(),createTextNode:text=>text,addEventListener(){}};
 globalThis.confirm=()=>false;
+globalThis.prompt=label=>label.includes('管理者')?'mock-operator':'123456';
 globalThis.localStorage={getItem:()=> 'virtual-output'};
 Object.defineProperty(globalThis,'navigator',{configurable:true,value:{mediaDevices:{enumerateDevices:async()=>[{kind:'audiooutput',deviceId:'virtual-output'}]}}});
 let actions=[];
+const mockLease=()=>Response.json({lease:'mock-lease',until:Date.now()+60000,remaining:300,level:'free'});
 globalThis.Audio=class {
  constructor(url){this.src=url;}
  async setSinkId(){actions.push('route');}
@@ -29,9 +31,10 @@ globalThis.AudioContext=class {
  async decodeAudioData(){return {sampleRate:100,getChannelData:()=>new Float32Array(100)};}
  async close(){}
 };
-test('external call validates recognition before playback; reports missing settings',async()=>{
+test('external call validates recognition before conversation playback; reports missing settings',async()=>{
  const origFetch=globalThis.fetch;
  globalThis.fetch=async(url)=>{
+  if(url.endsWith('/call-admit'))return mockLease();
   actions.push(url);
   if(url.endsWith('/speak'))return new Response(new Uint8Array(100),{headers:{'Content-Type':'audio/wav'}});
   if(url.endsWith('/external-check'))return new Response('Missing settings: DNMS_WHISPER_MODEL',{status:400});
@@ -41,7 +44,7 @@ test('external call validates recognition before playback; reports missing setti
   const host=new Elem();mountVoiceCall(host,async()=>{throw Error('Unexpected reply');});
   events.get('dnms-x-call-connected')();
   for(let i=0;i<100&&!callLogText().includes('外部通話準備失敗');i++)await new Promise(r=>setTimeout(r,5));
-  assert.ok(!actions.includes('play'));
+  assert.equal(actions.filter(x=>x==='play').length,1,'only the authentication announcement plays before recognition validation');
   assert.ok(callLogText().includes('Missing settings: DNMS_WHISPER_MODEL'));
   assert.ok(actions.includes('/__dnms/voice/control/external-check'));
   assert.ok(!actions.includes('/__dnms/voice/control/listen'));
@@ -53,6 +56,7 @@ test('X call forwards the recognized speech and consent even when AI reply fails
  globalThis.confirm=()=>true;
  const greetings=[],heard=[];
  globalThis.fetch=async url=>{
+  if(url.endsWith('/call-admit'))return mockLease();
   if(url.endsWith('/speak'))return new Response(new Uint8Array(100),{headers:{'Content-Type':'audio/wav'}});
   if(url.endsWith('/external-check'))return Response.json({configured:true});
   if(url.endsWith('/listen'))return Response.json({text:'今日は元気ですか？'});
@@ -74,7 +78,7 @@ test('X call forwards the recognized speech and consent even when AI reply fails
 test('X call does not request greeting storage without consent',async()=>{
  const origFetch=globalThis.fetch,prevConfirm=globalThis.confirm;globalThis.confirm=()=>false;
  const greetings=[];
- globalThis.fetch=async url=>url.endsWith('/speak')?new Response(new Uint8Array(100),{headers:{'Content-Type':'audio/wav'}}):new Response('Whisper probe failed',{status:502});
+ globalThis.fetch=async url=>url.endsWith('/call-admit')?mockLease():url.endsWith('/speak')?new Response(new Uint8Array(100),{headers:{'Content-Type':'audio/wav'}}):new Response('Whisper probe failed',{status:502});
  try{
   const host=new Elem();mountVoiceCall(host,async()=>{},(...args)=>greetings.push(args));events.get('dnms-x-call-connected')();
   for(let i=0;i<100&&!callLogText().includes('Whisper probe failed');i++)await new Promise(r=>setTimeout(r,5));
@@ -87,6 +91,7 @@ test('LINE manual mode routes recognition, response and history as LINE; cannot 
  globalThis.confirm=()=>true;
  const requests=[],heard=[],greetings=[];
  globalThis.fetch=async(url,options)=>{
+  if(url.endsWith('/call-admit'))return mockLease();
   requests.push({url,body:JSON.parse(options?.body||'{}')});
   if(url.endsWith('/speak'))return new Response(new Uint8Array(100),{headers:{'Content-Type':'audio/wav'}});
   if(url.endsWith('/external-check'))return Response.json({configured:true});
@@ -125,6 +130,7 @@ test('LINE connection test checks synthesis and input without opening a call or 
  const origFetch=globalThis.fetch;
  const calls=[],before=actions.filter(a=>a==='play').length;
  globalThis.fetch=async(url,options)=>{
+  if(url.endsWith('/call-admit'))return mockLease();
   calls.push({url,body:JSON.parse(options?.body||'{}')});
   if(url.endsWith('/external-check'))return Response.json({configured:true});
   if(url.endsWith('/speak'))return new Response(new Uint8Array(100),{headers:{'Content-Type':'audio/wav'}});
@@ -142,6 +148,7 @@ test('LINE connection test checks synthesis and input without opening a call or 
  test('LINE capture 502 logs a safe diagnostic and allows reconnect',async()=>{
  const original=globalThis.fetch;let captures=0;
  globalThis.fetch=async url=>{
+  if(url.endsWith('/call-admit'))return mockLease();
  if(url.endsWith('/speak'))return new Response(new Uint8Array(100),{headers:{'Content-Type':'audio/wav'}});
  if(url.endsWith('/external-check'))return Response.json({configured:true});
  if(url.endsWith('/listen')){captures++;return new Response('DNMS_CAPTURE_OPEN_FAILED',{status:502});}
@@ -161,6 +168,7 @@ test('LINE connection test checks synthesis and input without opening a call or 
  globalThis.confirm=()=>true;
  Object.defineProperty(globalThis,'navigator',{configurable:true,value:{mediaDevices:{enumerateDevices:async()=>[{kind:'audiooutput',deviceId:'cable',label:'CABLE Input (VB-Audio Virtual Cable)'}]}}});
  const requests=[];globalThis.fetch=async(url,opt)=>{
+  if(url.endsWith('/call-admit'))return mockLease();
   requests.push({url,body:JSON.parse(opt?.body||'{}')});
   if(url.endsWith('/speak'))return new Response(new Uint8Array(100),{headers:{'Content-Type':'audio/wav'}});
   if(url.endsWith('/listen'))return Response.json({text:''});
