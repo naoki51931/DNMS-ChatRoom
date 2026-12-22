@@ -70,7 +70,7 @@ export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,
   try{return await new Promise<string>((resolve,reject)=>{
    const cleanup=()=>{finished=true;submitCode.onclick=null;listenCode.onclick=null;s.signal.removeEventListener('abort',abort);stopGuidance();};
    const abort=()=>{cleanup();reject(new DOMException('中断','AbortError'));};
-   const accept=(code:string)=>{if(finished)return;codeInput.value=code;cleanup();resolve(code);};
+   const accept=(code:string,fromSpeech=false)=>{if(finished)return;if(fromSpeech)codeInput.value=code;cleanup();resolve(code);};
    const listenOnce=async()=>{
     if(finished||capture||s.signal.aborted)return;
     const controller=new AbortController();capture=controller;const id=crypto.randomUUID();captureId=id;
@@ -85,7 +85,7 @@ export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,
      if(finished||controller.signal.aborted)return;
      const code=parseSpokenCallCode(data.text);
      if(!code){setAuth('6桁を確認できませんでした。再度確認するか、テキストで入力してください。');callLog('認証音声の形式不一致');return;}
-     callLog('認証音声の6桁を確認');accept(code);
+     callLog('認証音声の6桁を確認');accept(code,true);
     }catch{
      if(!finished&&!controller.signal.aborted){setAuth('認証音声の取得に失敗しました。テキスト入力も利用できます。');callLog('認証音声の取得失敗');}
     }finally{
