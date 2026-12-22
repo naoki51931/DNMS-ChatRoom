@@ -10,3 +10,31 @@ test('LINE panel exposes controls; consent and manual mode require explicit acti
  button('LINE接続済み・本人確認開始').onclick();button('LINE相手の発話を認識（手動）').onclick();button('LINE発話送信・奈央が返答（手動）').onclick();button('LINE通話終了（奈央）').onclick();
  assert.deepEqual(calls,[['connect',true],['listen'],['send'],['end']]);
 });
+
+import {registrationUrl,registrationInvitation,lineRegistrationShareUrl} from './line-share.ts';
+test('LINE mobile share carries the invitation and desktop web share carries the URL',()=>{
+ const mobile=new URL(lineRegistrationShareUrl(true));
+ assert.equal(mobile.origin,'https://line.me');
+ assert.equal(mobile.searchParams.get('text'),registrationInvitation);
+ assert.ok(registrationInvitation.includes('\n'+registrationUrl));
+ const web=new URL(lineRegistrationShareUrl(false));
+ assert.equal(web.origin,'https://social-plugins.line.me');
+ assert.equal(web.searchParams.get('url'),registrationUrl);
+});
+test('PC sharing copies the invitation and requests LINE launch without sending',async()=>{
+ const savedFetch=globalThis.fetch;const savedNavigator=Object.getOwnPropertyDescriptor(globalThis,'navigator');
+ globalThis.document={createElement:()=>new Elem(),createTextNode:x=>x};
+ globalThis.window={addEventListener(){},dispatchEvent(){}};
+ globalThis.CustomEvent=class{};
+ const calls=[];
+ Object.defineProperty(globalThis,'navigator',{configurable:true,value:{clipboard:{writeText:async text=>calls.push(['copy',text])}}});
+ globalThis.fetch=async(url,opt)=>{calls.push(['fetch',url,opt.method]);return new Response('{}');};
+ try{
+  const host=new Elem();mountLinePC(host,{});
+  const panel=host.children[1];
+  const share=panel.children.find(x=>x.textContent==='LINEでDNMS奈央の登録リンクを共有');
+  share.onclick();await new Promise(r=>setTimeout(r,0));
+  assert.deepEqual(calls,[['copy',registrationInvitation],['fetch','/__dnms/line/pc/open','POST']]);
+  assert.match(panel.children.at(-1).textContent,/貼り付け/);
+ }finally{globalThis.fetch=savedFetch;if(savedNavigator)Object.defineProperty(globalThis,'navigator',savedNavigator);else delete globalThis.navigator;}
+});

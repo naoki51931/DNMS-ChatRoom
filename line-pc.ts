@@ -1,3 +1,4 @@
+import {registrationInvitation} from './line-share.ts';
 export type LineVoiceControls={
  connect:(manual:boolean)=>string;
  check:()=>Promise<string>;
@@ -20,10 +21,27 @@ export function mountLinePC(host:HTMLElement,voice:LineVoiceControls){
  panel.append(title);
  panel.addEventListener('toggle',()=>{if(panel.open)select();});
  button('LINE（PC）を操作対象にする',()=>report('LINE PCを選択しました。'));
- const share=document.createElement('a');share.textContent='LINEでDNMS奈央の登録リンクを共有';
- share.href='https://line.me/R/share?text='+encodeURIComponent('DNMS奈央の通話・料金プランのご案内です。利用を希望する場合は、リンクからGoogleログイン後に料金プランをご確認ください。\nhttps://naoki51931.github.io/DNMS-ChatRoom/tel/');
- share.target='_blank';share.rel='noopener noreferrer';share.style.cssText='display:block;padding:10px;margin:6px 0;background:#067a36;color:white;border-radius:8px;text-align:center;text-decoration:none';
- share.onclick=()=>{select();report('LINEの共有画面で送信先を選んでください。');};panel.append(share);
+ const shareText=registrationInvitation;
+ const shareField=document.createElement('textarea');shareField.value=shareText;shareField.readOnly=true;shareField.hidden=true;shareField.rows=4;
+ shareField.setAttribute('aria-label','LINEに貼り付ける登録案内');
+ const share=button('LINEでDNMS奈央の登録リンクを共有',()=>{
+  if(share.disabled)return;
+  share.disabled=true;shareField.hidden=false;
+  // Clipboard access must be requested during the user's click.
+  const copy=(async()=>{
+   if(!navigator.clipboard?.writeText)throw Error('Clipboard unavailable');
+   await navigator.clipboard.writeText(shareText);
+  })();
+  const opening=fetch('/__dnms/line/pc/open',{method:'POST',headers:{'x-dnms-line-pc':'1'},signal:AbortSignal.timeout(15000)});
+  void Promise.allSettled([copy,opening]).then(([copied,opened])=>{
+   const copiedOk=copied.status==='fulfilled';
+   const openedOk=opened.status==='fulfilled'&&opened.value.ok;
+   if(!copiedOk){shareField.focus();shareField.select();}
+   report((copiedOk?'案内文をコピーしました。':'案内文を選択しました。Ctrl+Cでコピーしてください。')+
+    (openedOk?' LINEを開き、相手を選んで貼り付けてください。':' LINEを手動で開き、相手を選んで貼り付けてください。'));
+  }).finally(()=>{share.disabled=false;});
+ });
+ panel.append(shareField);
  const note=document.createElement('p');note.textContent='PC版LINEで相手を選び、音声通話を発信・応答してください。LINEの通話設定で仮想マイクとスピーカーを指定し、接続後に本人確認を行い、認証成功後に奈央の会話を開始します。';panel.append(note);
  const launch=button('LINE（PC）を開く・手動発信',()=>{
   if(launch.disabled)return;launch.disabled=true;report('LINEを開いています…');
