@@ -94,7 +94,7 @@ export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,
      listenCode.disabled=false;
     }
    };
-   listenCode.onclick=()=>{void listenOnce();};
+   listenCode.onclick=()=>{guidance.abort();stopVoice();void listenOnce();};
    submitCode.onclick=()=>{
     const code=normalizeCallCode(codeInput.value);
     if(!/^\d{6}$/.test(code)){setAuth('認証番号不正：6桁の数字を入力してください。');return;}
