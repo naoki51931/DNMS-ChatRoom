@@ -1,3 +1,4 @@
+import {lineRegistrationShareUrl} from './line-share.ts';
 import {mountCallCode} from './external-call-billing';
 import {mountRemoteVoice} from './remote-voice';
 import {playRemoteChatVoice,stopRemoteChatVoice} from './remote-chat-voice';
@@ -792,7 +793,7 @@ mountCallCode(el('form'));
 
  // Registration sharing is available on both GitHub Pages and the local PC.
  const lineRegistrationShare=document.createElement('a');
- lineRegistrationShare.href='https://line.me/R/share?text='+encodeURIComponent('DNMS奈央の通話・料金プランのご案内です。利用を希望する場合は、リンクからGoogleログイン後に料金プランをご確認ください。\nhttps://naoki51931.github.io/DNMS-ChatRoom/tel/');
+ lineRegistrationShare.href=lineRegistrationShareUrl(/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1));
  lineRegistrationShare.target='_blank';
  lineRegistrationShare.rel='noopener noreferrer';
  lineRegistrationShare.textContent='LINEでDNMS奈央の登録リンクを共有';
