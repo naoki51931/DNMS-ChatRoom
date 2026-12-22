@@ -1,4 +1,4 @@
-import {callLease,CallAuthError,normalizeCallCode} from './external-call-billing.ts';
+import {callLease,CallAuthError,normalizeCallCode,parseSpokenCallCode} from './external-call-billing.ts';
 import {runConversationLoop} from './voice-conversation.ts';
 import type {CallSource} from './voice-transcript.ts';
 import {createPushRecognition,type PushRecognizer} from './voice-ptt.ts';
@@ -49,30 +49,69 @@ export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,
  let uncertainCode='';
  const authState=document.createElement('div');authState.setAttribute('role','status');authState.textContent='認証番号入力待ち';
  const submitCode=document.createElement('button');submitCode.type='button';submitCode.textContent='入力した番号で認証';submitCode.hidden=true;
+ const listenCode=document.createElement('button');listenCode.type='button';listenCode.textContent='通話音声から認証番号を確認';listenCode.hidden=true;
  const setAuth=(message:string)=>{authState.textContent=message;status.textContent=message;};
  async function readCallCode(s:AbortController,initial:string):Promise<string>{
   if(initial&&/^\d{6}$/.test(initial))return initial;
-  setAuth(initial?'認証番号不正：6桁の数字を入力してください。':'認証番号入力待ち：6桁の番号を入力してください。');
+  setAuth('認証番号入力待ち：通話音声またはテキストで確認します。');
   callLog('認証案内音声','入力待ち');
-  submitCode.hidden=false;codeInput.focus();
+  submitCode.hidden=false;listenCode.hidden=false;codeInput.focus();
   const guidance=new AbortController();
-  const stopGuidance=()=>guidance.abort();
+  let capture:AbortController|undefined,captureId:string|undefined,finished=false;
+  const cancelCapture=()=>{
+   capture?.abort();capture=undefined;
+   if(captureId){
+    const id=captureId;captureId=undefined;
+    void fetch('/__dnms/voice/control/cancel',{method:'POST',headers:{'Content-Type':'application/json','x-dnms-voice':'1'},body:JSON.stringify({capture_id:id}),signal:AbortSignal.timeout(5000)}).catch(()=>{});
+   }
+  };
+  const stopGuidance=()=>{guidance.abort();cancelCapture();};
   s.signal.addEventListener('abort',stopGuidance,{once:true});
-  // Text entry remains available while synthesis or playback is pending.
-  void (async()=>{
-   const clip=await prepareVoice('本人確認のため、6桁の認証番号をテキストで入力してね。',token,1,'Neutral',guidance.signal);
-   if(!guidance.signal.aborted)await playPreparedVoice(clip,guidance.signal);
-  })().catch(()=>{if(!guidance.signal.aborted)callLog('認証案内音声失敗','テキスト入力を継続');});
   try{return await new Promise<string>((resolve,reject)=>{
-   const cleanup=()=>{submitCode.onclick=null;s.signal.removeEventListener('abort',abort);};
+   const cleanup=()=>{finished=true;submitCode.onclick=null;listenCode.onclick=null;s.signal.removeEventListener('abort',abort);stopGuidance();};
    const abort=()=>{cleanup();reject(new DOMException('中断','AbortError'));};
+   const accept=(code:string)=>{if(finished)return;codeInput.value=code;cleanup();resolve(code);};
+   const listenOnce=async()=>{
+    if(finished||capture||s.signal.aborted)return;
+    const controller=new AbortController();capture=controller;const id=crypto.randomUUID();captureId=id;
+    listenCode.disabled=true;setAuth('通話音声から6桁の認証番号を確認中。相手に番号を一桁ずつ話してもらってください。');
+    callLog('認証音声の確認開始');
+    try{
+     const res=await fetch('/__dnms/voice/control/listen',{method:'POST',headers:{'Content-Type':'application/json','x-dnms-voice':'1'},
+      body:JSON.stringify({capture_id:id,endpoint_detection:true,external:true,channel:channel.value,route_id:routeIds.get(s)}),signal:controller.signal});
+     if(captureId===id)captureId=undefined;
+     if(!res.ok)throw Error('HTTP '+res.status);
+     const data=await res.json();
+     if(finished||controller.signal.aborted)return;
+     const code=parseSpokenCallCode(data.text);
+     if(!code){setAuth('6桁を確認できませんでした。再度確認するか、テキストで入力してください。');callLog('認証音声の形式不一致');return;}
+     callLog('認証音声の6桁を確認');accept(code);
+    }catch{
+     if(!finished&&!controller.signal.aborted){setAuth('認証音声の取得に失敗しました。テキスト入力も利用できます。');callLog('認証音声の取得失敗');}
+    }finally{
+     if(capture===controller)capture=undefined;
+     if(captureId===id)captureId=undefined;
+     listenCode.disabled=false;
+    }
+   };
+   listenCode.onclick=()=>{void listenOnce();};
    submitCode.onclick=()=>{
     const code=normalizeCallCode(codeInput.value);
     if(!/^\d{6}$/.test(code)){setAuth('認証番号不正：6桁の数字を入力してください。');return;}
-    cleanup();resolve(code);
+    accept(code);
    };
-   if(s.signal.aborted)abort();else s.signal.addEventListener('abort',abort,{once:true});
-  });}finally{submitCode.hidden=true;stopGuidance();s.signal.removeEventListener('abort',stopGuidance);stopVoice();}
+   if(s.signal.aborted){abort();return;}
+   s.signal.addEventListener('abort',abort,{once:true});
+   // Wait for guidance to finish so the loopback does not recognize our own voice.
+   void (async()=>{
+    const signal=AbortSignal.any([guidance.signal,AbortSignal.timeout(12000)]);
+    try{
+     const clip=await prepareVoice('本人確認のため、DNMSの6桁の認証番号を一桁ずつ話すか、テキストで入力してね。',token,1,'Neutral',signal);
+     if(!signal.aborted)await playPreparedVoice(clip,signal);
+    }catch{if(!guidance.signal.aborted)callLog('認証案内音声失敗','入力を継続');}
+    if(!finished&&!guidance.signal.aborted)await listenOnce();
+   })();
+  });}finally{submitCode.hidden=true;listenCode.hidden=true;stopGuidance();s.signal.removeEventListener('abort',stopGuidance);stopVoice();}
  }
  const routeIds=new WeakMap<AbortController,string>();
  const routeRequest=async(action:string,body:object)=>{
@@ -228,10 +267,10 @@ export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,
  logs.append(logTitle,logArea,copyLog);
  const authBox=document.createElement('div');authBox.style.cssText='border:2px solid #2563eb;border-radius:12px;padding:16px;margin:12px 0;';
  const authTitle=document.createElement('h3');authTitle.textContent='X・LINE電話の本人確認（管理者側）';
- const authHelp=document.createElement('p');authHelp.textContent='管理者キーはPC側で自動認証します。通話相手がDNMSの料金プランで発行した6桁の番号を入力してから、会話開始を押してください。';
+ const authHelp=document.createElement('p');authHelp.textContent='管理者キーはPC側で自動認証します。通話開始後、相手がDNMSで発行した6桁の番号を通話音声から確認します。テキスト入力も利用できます。';
  const codeLabel=document.createElement('label');codeLabel.textContent='通話相手の6桁の認証番号';
  const codeInput=document.createElement('input');codeInput.type='text';codeInput.inputMode='numeric';codeInput.autocomplete='off';codeInput.maxLength=32;codeInput.placeholder='123456';codeInput.style.cssText='display:block;width:100%;box-sizing:border-box;padding:14px;font-size:26px;letter-spacing:6px;margin:8px 0;';codeLabel.append(codeInput);
- authBox.append(authTitle,authHelp,codeLabel,submitCode,authState);
+ authBox.append(authTitle,authHelp,codeLabel,submitCode,listenCode,authState);
  panel.append(title,test,check,consentLabel,pushLabel,autoLabel,handsfreeLabel,bargeLabel,externalLabel,oneCableLabel,adminJoinLabel,channel,output,outputState,authBox,start,end,interrupt,listen,input,push,send,status);host.before(hearNao,hearState,logs,panel);refresh();
  const activeLine=()=>!!session&&external.checked&&channel.value==='line';
  const manualReady=()=>activeLine()&&externalReady&&!auto.checked&&!handsfree.checked&&!busy;
