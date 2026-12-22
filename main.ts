@@ -789,3 +789,12 @@ window.addEventListener('dnms-billing-limit',()=>{billingLimitLink.hidden=false;
 mountRemoteVoice(el('form'));
 
 mountCallCode(el('form'));
+
+ // Registration sharing is available on both GitHub Pages and the local PC.
+ const lineRegistrationShare=document.createElement('a');
+ lineRegistrationShare.href='https://line.me/R/share?text='+encodeURIComponent('DNMS奈央の通話・料金プランのご案内です。利用を希望する場合は、リンクからGoogleログイン後に料金プランをご確認ください。\nhttps://naoki51931.github.io/DNMS-ChatRoom/tel/');
+ lineRegistrationShare.target='_blank';
+ lineRegistrationShare.rel='noopener noreferrer';
+ lineRegistrationShare.textContent='LINEでDNMS奈央の登録リンクを共有';
+ lineRegistrationShare.style.cssText='display:block;flex-shrink:0;background:#067a36;color:white;border:1px solid #05642b;border-radius:10px;padding:10px 14px;text-align:center;text-decoration:none;margin:4px 0;font-weight:600';
+ el('form').before(lineRegistrationShare);
