@@ -4,7 +4,7 @@ import {VoucherStore} from './worker.js';
 test('billing entitlement integration',async()=>{
  const map=new Map();
  const storage={get:async k=>map.get(k),put:async(k,v)=>map.set(k,v),delete:async k=>map.delete(k),transaction:async fn=>fn(storage)};
- const env={ALLOWED_ORIGIN:'https://example.test',DNMS_GOOGLE_CLIENT_ID:'test-client',STRIPE_SECRET_KEY:'sk_test_mock',STRIPE_PRICE_BASIC:'price_basic',STRIPE_PRICE_STANDARD:'price_standard',STRIPE_PRICE_PREMIUM:'price_premium',STRIPE_PRICE_BUSINESS:'price_business'};
+ const env={DNMS_CALL_OPERATOR_TOKEN:'test-operator',ALLOWED_ORIGIN:'https://example.test',DNMS_GOOGLE_CLIENT_ID:'test-client',STRIPE_SECRET_KEY:'sk_test_mock',STRIPE_PRICE_BASIC:'price_basic',STRIPE_PRICE_STANDARD:'price_standard',STRIPE_PRICE_PREMIUM:'price_premium',STRIPE_PRICE_BUSINESS:'price_business'};
  const worker=new VoucherStore({storage},env);
  const original=globalThis.fetch;
  let subscriptions=[],stripeUnavailable=false;
@@ -48,6 +48,24 @@ test('billing entitlement integration',async()=>{
    assert.equal((await request('call-code','invalid',{channel})).status,401);
    assert.equal((await request('call-admit','invalid',{channel,code:'000000'})).status,403);
    assert.equal((await request('call-renew','invalid',{channel,lease:'invalid'})).status,403);
+  }
+  const operator=(path,body)=>worker.fetch(new Request('https://worker.test/billing/account/'+path,{method:'POST',headers:{Origin:env.ALLOWED_ORIGIN,Authorization:'Bearer test-operator','Content-Type':'application/json'},body:JSON.stringify(body)}));
+  for(const channel of ['line','x']){
+   const issued=await request('call-code',token,{channel});assert.equal(issued.status,200);
+   const {code}=await issued.json();
+   const wrong=await operator('call-admit',{channel:channel==='line'?'x':'line',code});
+   assert.equal(wrong.status,403);assert.equal((await wrong.json()).error,'invalid_code');
+   const admitted=await operator('call-admit',{channel,code});assert.equal(admitted.status,200);
+   const replay=await operator('call-admit',{channel,code});assert.equal((await replay.json()).error,'code_used');
+   const expired=await request('call-code',token,{channel});
+   // Issuance is throttled for the same account. Reset only the test fixture.
+   assert.equal(expired.status,429);
+   for(const k of map.keys())if(k.startsWith('call-code-issued:'))await storage.delete(k);
+   const next=await request('call-code',token,{channel});const nextCode=(await next.json()).code;
+   for(const [k,v] of map)if(k.startsWith('call-code:')&&!v.used&&v.channel===channel)await storage.put(k,{...v,expires:Date.now()-1});
+   const denied=await operator('call-admit',{channel,code:nextCode});
+   assert.equal((await denied.json()).error,'code_expired');
+   for(const k of map.keys())if(k.startsWith('call-code-issued:'))await storage.delete(k);
   }
   stripeUnavailable=true;
   assert.equal((await request('me',token)).ok,false);

@@ -1,4 +1,4 @@
-import {callLease} from './external-call-billing.ts';
+import {callLease,CallAuthError,normalizeCallCode} from './external-call-billing.ts';
 import {runConversationLoop} from './voice-conversation.ts';
 import type {CallSource} from './voice-transcript.ts';
 import {createPushRecognition,type PushRecognizer} from './voice-ptt.ts';
@@ -46,6 +46,34 @@ export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,
  const source=():CallSource=>external.checked?(channel.value==='x'?'x':'line'):'chatroom';
  let session:AbortController|undefined,turn:AbortController|undefined,busy=false,externalReady=false;
  interrupt.onclick=()=>{if(!turn)return;turn.abort();stopVoice();status.textContent='返答中断';};
+ let uncertainCode='';
+ const authState=document.createElement('div');authState.setAttribute('role','status');authState.textContent='認証番号入力待ち';
+ const submitCode=document.createElement('button');submitCode.type='button';submitCode.textContent='入力した番号で認証';submitCode.hidden=true;
+ const setAuth=(message:string)=>{authState.textContent=message;status.textContent=message;};
+ async function readCallCode(s:AbortController,initial:string):Promise<string>{
+  if(initial&&/^\d{6}$/.test(initial))return initial;
+  setAuth(initial?'認証番号不正：6桁の数字を入力してください。':'認証番号入力待ち：6桁の番号を入力してください。');
+  callLog('認証案内音声','入力待ち');
+  submitCode.hidden=false;codeInput.focus();
+  const guidance=new AbortController();
+  const stopGuidance=()=>guidance.abort();
+  s.signal.addEventListener('abort',stopGuidance,{once:true});
+  // Text entry remains available while synthesis or playback is pending.
+  void (async()=>{
+   const clip=await prepareVoice('本人確認のため、6桁の認証番号をテキストで入力してね。',token,1,'Neutral',guidance.signal);
+   if(!guidance.signal.aborted)await playPreparedVoice(clip,guidance.signal);
+  })().catch(()=>{if(!guidance.signal.aborted)callLog('認証案内音声失敗','テキスト入力を継続');});
+  try{return await new Promise<string>((resolve,reject)=>{
+   const cleanup=()=>{submitCode.onclick=null;s.signal.removeEventListener('abort',abort);};
+   const abort=()=>{cleanup();reject(new DOMException('中断','AbortError'));};
+   submitCode.onclick=()=>{
+    const code=normalizeCallCode(codeInput.value);
+    if(!/^\d{6}$/.test(code)){setAuth('認証番号不正：6桁の数字を入力してください。');return;}
+    cleanup();resolve(code);
+   };
+   if(s.signal.aborted)abort();else s.signal.addEventListener('abort',abort,{once:true});
+  });}finally{submitCode.hidden=true;stopGuidance();s.signal.removeEventListener('abort',stopGuidance);stopVoice();}
+ }
  const routeIds=new WeakMap<AbortController,string>();
  const routeRequest=async(action:string,body:object)=>{
   const res=await fetch('/__dnms/voice/control/'+action,{method:'POST',headers:{'Content-Type':'application/json','x-dnms-voice':'1'},body:JSON.stringify(body),signal:AbortSignal.timeout(35000),keepalive:action==='route-end'});
@@ -54,6 +82,7 @@ export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,
  async function startRoute(s:AbortController){
   await useCableOutput(s.signal);
   const key=crypto.randomUUID();routeIds.set(s,key);
+  setAuth('音声経路準備中');
   let timer:ReturnType<typeof setInterval>|undefined,checking=false;
   const restore=async()=>{try{await routeRequest('route-end',{route_id:key});callLog('Windows音声設定復元完了');}catch{callLog('Windows音声設定復元確認失敗','復元コマンドを確認');}};
   s.signal.addEventListener('abort',()=>{clearInterval(timer);void restore();},{once:true});
@@ -65,16 +94,33 @@ export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,
  }
  function refresh(){adminJoin.disabled=!!session||busy;oneCable.disabled=!!session||busy;test.disabled=!!session||busy;pushMode.disabled=!!session||busy||external.checked;external.disabled=!!session||busy;channel.disabled=!!session||busy||!external.checked;barge.disabled=!!session||busy||pushMode.checked;interrupt.disabled=!turn||turn.signal.aborted;consent.disabled=!!session||busy;auto.disabled=!!session||busy||pushMode.checked;handsfree.disabled=!!session||busy||pushMode.checked;listen.disabled=!session||busy||testMode||pushMode.checked||(external.checked&&!externalReady);push.disabled=!session||!pushMode.checked||external.checked||((!testMode||pcBrowserFallback)&&!getRecognizer())||!!queuedSpeech;start.disabled=!!session||busy;end.disabled=!session;send.disabled=!session||busy||testMode||!!ptt;input.disabled=!session;}
  external.onchange=()=>{if(external.checked){pushMode.checked=false;barge.checked=false;auto.checked=true;handsfree.checked=true;}refresh();};pushMode.onchange=refresh;
- start.onclick=async()=>{if(session||busy)return;if(pushMode.checked){if(!getRecognizer()){status.textContent='ブラウザ音声認識非対応：プッシュ時送信をOFFにしてください';return;}if(!confirm('押している間だけPCマイクを使用します。音声認識はブラウザ提供元のサービスに送信される場合があります。開始しますか？'))return;}if(external.checked&&barge.checked){status.textContent='外部通話には出力先指定と自動割り込みOFFが必要です';return;}if(external.checked&&oneCable.checked&&!confirm('Windowsの既定マイクとスピーカーを通話中だけ切り替えます。LINE/Xの音声設定はシステム既定を選択してください。デバイス名の取得に必要な場合はマイク権限を確認します（録音は保存しません）。PCスピーカー上の他アプリ音声も認識対象になるため、他の音声を停止し、相手の同意を確認してください。開始しますか？'))return;session=new AbortController();externalReady=false;callLog('通話開始',external.checked?channel.value:'chatroom');status.textContent=pushMode.checked?'プッシュ通話：ボタンを押して話す':'通話開始（録音ボタンで発話）';refresh();const s=session;if(external.checked){busy=true;refresh();try{
-  if(oneCable.checked){await startRoute(s);s.signal.throwIfAborted();}
-  else if(!await hasVoiceOutput())throw Error('有効な音声出力先を設定してください');
-  const instruction='本人確認のため、6桁の認証番号を'+(channel.value==='x'?'X':'LINE')+'のDMにテキストで入力してね。';
-  status.textContent=instruction;
-  const instructionClip=await prepareVoice(instruction,token,1,'Neutral',s.signal);
-  await playPreparedVoice(instructionClip,s.signal);s.signal.throwIfAborted();
-  const code=(codeInput.value||prompt('通話相手本人のDMに届いた6桁の認証番号を入力してください（音声入力不可）'))?.normalize('NFKC').trim();codeInput.value='';
-  if(!code||!/^\d{6}$/.test(code))throw Error('通話本人確認が必要です');
-  let lease=await callLease(channel.value,{code},s.signal);
+ start.onclick=async()=>{if(session||busy)return;const startedAt=Date.now();const initialCode=normalizeCallCode(codeInput.value);if(pushMode.checked){if(!getRecognizer()){status.textContent='ブラウザ音声認識非対応：プッシュ時送信をOFFにしてください';return;}if(!confirm('押している間だけPCマイクを使用します。音声認識はブラウザ提供元のサービスに送信される場合があります。開始しますか？'))return;}if(external.checked&&barge.checked){status.textContent='外部通話には出力先指定と自動割り込みOFFが必要です';return;}if(external.checked&&oneCable.checked&&!confirm('Windowsの既定マイクとスピーカーを通話中だけ切り替えます。LINE/Xの音声設定はシステム既定を選択してください。デバイス名の取得に必要な場合はマイク権限を確認します（録音は保存しません）。PCスピーカー上の他アプリ音声も認識対象になるため、他の音声を停止し、相手の同意を確認してください。開始しますか？'))return;session=new AbortController();externalReady=false;callLog('通話開始',external.checked?channel.value:'chatroom');status.textContent=pushMode.checked?'プッシュ通話：ボタンを押して話す':'通話開始（録音ボタンで発話）';refresh();const s=session;if(external.checked){busy=true;refresh();try{
+  const prepareRoute=async()=>{
+   setAuth('音声経路準備中');
+   try{
+    if(oneCable.checked){await startRoute(s);s.signal.throwIfAborted();}
+    else if(!await hasVoiceOutput())throw Error('有効な音声出力先を設定してください');
+    callLog('音声経路準備結果','成功');
+   }catch(e){callLog('音声経路準備結果','失敗');throw e;}
+  };
+  const hasInitialCode=/^\d{6}$/.test(initialCode);
+  if(!hasInitialCode)await prepareRoute();
+  callLog('認証番号入力済み',/^\d{6}$/.test(initialCode)?'あり':'なし');
+  if(initialCode&&/^\d{6}$/.test(initialCode))callLog('認証案内音声','省略');
+  const code=await readCallCode(s,initialCode);
+  s.signal.throwIfAborted();
+  if(uncertainCode===code)throw new CallAuthError('uncertain','前回の認証結果が不明です。新しい番号を発行してください。',true);
+  setAuth('認証処理中');callLog('認証処理開始');
+  let lease:Awaited<ReturnType<typeof callLease>>;
+  try{
+   lease=await callLease(channel.value,{code},s.signal,n=>callLog('認証API HTTP',String(n)));
+  }catch(e){
+   if(e instanceof CallAuthError&&e.uncertain)uncertainCode=code;
+   callLog('認証失敗',e instanceof CallAuthError?e.reason:'unknown');throw e;
+  }
+  if(session!==s||s.signal.aborted)return;
+  codeInput.value='';uncertainCode='';setAuth('認証成功');callLog('認証成功');
+  if(hasInitialCode)await prepareRoute();
   let timer:ReturnType<typeof setTimeout>|undefined,warning:ReturnType<typeof setTimeout>|undefined;
   const expire=()=>{if(session===s){externalReady=false;end.click();status.textContent='利用時間終了または課金確認失敗。AI音声停止済み。X・LINE側の通話も終了してください。';}};
   const schedule=()=>{
@@ -93,8 +139,8 @@ export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,
   const res=await fetch('/__dnms/voice/control/external-check',{method:'POST',headers:{'Content-Type':'application/json','x-dnms-voice':'1'},body:JSON.stringify({channel:channel.value,route_id:routeIds.get(s)}),signal:s.signal});
   callLog('外部音声認識の検査 HTTP',String(res.status));
   if(!res.ok){const reason=(await res.text()).slice(0,300);if(/^Missing settings: DNMS_[A-Z_, ]+$|^Capture endpoint check failed$|^Whisper probe failed$/.test(reason))callLog('外部音声認識 NG',reason);throw Error('外部通話設定 HTTP '+res.status+': '+reason);}
-  externalReady=true;callLog('外部音声認識 OK');status.textContent='相手の発話待ち';
- }catch(e){if(session===s&&!s.signal.aborted){callLog('外部通話準備失敗',e instanceof Error&&/^DNMS_(?:CABLE|ROUTE)_[A-Z_]+/.test(e.message)?e.message.match(/^DNMS_(?:CABLE|ROUTE)_[A-Z_]+/)![0]:callErrorKind(e));status.textContent=String(e)+'（通話終了後に設定を確認）';session=undefined;s.abort();}return;}finally{busy=false;refresh();}if(session!==s)return;}if(!pushMode.checked&&barge.checked){try{const m=await createBargeMonitor(()=>interrupt.click(),s.signal);if(session!==s){m.close();return;}monitor=m;}catch(e){if(session===s){session=undefined;s.abort();status.textContent=String(e);refresh();}return;}}if(session===s){if(external.checked){status.textContent='待機音声を準備中';try{thinkingClip=await warmCallThinking(s.signal);}catch(e){if(!s.signal.aborted)callLog('待機音声準備失敗',callErrorKind(e));}if(session!==s||s.signal.aborted||!externalReady)return;status.textContent='送話テスト中';busy=true;refresh();try{callLog('送話テスト開始',channel.value);const clip=await prepareVoice('音声通話のテストです。聞こえていますか？',token,1,'Neutral',s.signal);await playPreparedVoice(clip,s.signal);if(!s.signal.aborted)callLog('送話テスト再生完了',channel.value);}catch(e){if(!s.signal.aborted)callLog('送話テスト失敗',callErrorKind(e));}finally{busy=false;refresh();}if(session!==s||s.signal.aborted)return;status.textContent='相手の発話待ち';}else warmThinking(s);if(!pushMode.checked&&(auto.checked||handsfree.checked))void loop(s);}};
+  externalReady=true;callLog('外部音声認識 OK');callLog('通話開始までの時間',String(Date.now()-startedAt)+' ms');status.textContent='相手の発話待ち';authState.textContent='認証成功・相手の発話待ち';
+ }catch(e){if(session===s&&!s.signal.aborted){callLog('外部通話準備失敗',e instanceof Error&&/^DNMS_(?:CABLE|ROUTE)_[A-Z_]+/.test(e.message)?e.message.match(/^DNMS_(?:CABLE|ROUTE)_[A-Z_]+/)![0]:callErrorKind(e));setAuth(e instanceof CallAuthError?e.message:String(e));session=undefined;s.abort();}return;}finally{busy=false;refresh();}if(session!==s)return;}if(!pushMode.checked&&barge.checked){try{const m=await createBargeMonitor(()=>interrupt.click(),s.signal);if(session!==s){m.close();return;}monitor=m;}catch(e){if(session===s){session=undefined;s.abort();status.textContent=String(e);refresh();}return;}}if(session===s){if(external.checked){status.textContent='待機音声を準備中';try{thinkingClip=await warmCallThinking(s.signal);}catch(e){if(!s.signal.aborted)callLog('待機音声準備失敗',callErrorKind(e));}if(session!==s||s.signal.aborted||!externalReady)return;status.textContent='送話テスト中';busy=true;refresh();try{callLog('送話テスト開始',channel.value);const clip=await prepareVoice('音声通話のテストです。聞こえていますか？',token,1,'Neutral',s.signal);await playPreparedVoice(clip,s.signal);if(!s.signal.aborted)callLog('送話テスト再生完了',channel.value);}catch(e){if(!s.signal.aborted)callLog('送話テスト失敗',callErrorKind(e));}finally{busy=false;refresh();}if(session!==s||s.signal.aborted)return;status.textContent='相手の発話待ち';}else warmThinking(s);if(!pushMode.checked&&(auto.checked||handsfree.checked))void loop(s);}};
  end.onclick=()=>{callLog('通話終了');externalReady=false;cancelPush();clearAck();queuedSpeech='';testMode=false;testRec?.abort();testRec=undefined;if(captureId){void fetch('/__dnms/voice/control/cancel',{method:'POST',headers:{'Content-Type':'application/json','x-dnms-voice':'1'},body:JSON.stringify({capture_id:captureId}),signal:AbortSignal.timeout(5000)}).catch(console.warn);}monitor?.close();monitor=undefined;session?.abort();turn?.abort();session=undefined;stopVoice();status.textContent='通話終了';refresh();};
  async function sendTurn(){const s=session,text=input.value.trim();if(!s||busy||ptt||!text||(external.checked&&!externalReady))return;clearAck();busy=true;const t=new AbortController();turn=t;monitor?.arm(true);const cancel=()=>t.abort();s.signal.addEventListener('abort',cancel,{once:true});refresh();status.textContent='応答待ち';callLog('AI応答開始','入力 '+text.length+' 文字');const cancelThinking=beginCallThinking(t.signal,()=>thinkingClip,!external.checked);try{await reply(text,token,t.signal,consent.checked,source());callLog(t.signal.aborted?'AI応答中断':'AI応答・音声処理完了');if(session===s&&!ptt&&!queuedSpeech){input.value='';status.textContent=t.signal.aborted?'返答中断':'応答完了';}}catch(e){callLog('AI応答失敗',callErrorKind(e));if(session===s&&!ptt&&!queuedSpeech){if(external.checked)input.value='';status.textContent=t.signal.aborted?'返答中断':String(e);}}finally{cancelThinking();monitor?.arm(false);s.signal.removeEventListener('abort',cancel);if(turn===t)turn=undefined;if(t.signal.aborted&&session===s&&!testMode&&!ptt&&!queuedSpeech)input.value='';busy=false;refresh();if((testMode||pushMode.checked)&&session===s&&!ptt&&queuedSpeech){input.value=queuedSpeech;queuedSpeech='';void sendTurn();}}}
  send.onclick=()=>{void sendTurn();};
@@ -184,8 +230,8 @@ export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,
  const authTitle=document.createElement('h3');authTitle.textContent='X・LINE電話の本人確認（管理者側）';
  const authHelp=document.createElement('p');authHelp.textContent='管理者キーはPC側で自動認証します。通話相手がDNMSの料金プランで発行した6桁の番号を入力してから、会話開始を押してください。';
  const codeLabel=document.createElement('label');codeLabel.textContent='通話相手の6桁の認証番号';
- const codeInput=document.createElement('input');codeInput.type='text';codeInput.inputMode='numeric';codeInput.autocomplete='off';codeInput.maxLength=6;codeInput.placeholder='123456';codeInput.style.cssText='display:block;width:100%;box-sizing:border-box;padding:14px;font-size:26px;letter-spacing:6px;margin:8px 0;';codeLabel.append(codeInput);
- authBox.append(authTitle,authHelp,codeLabel);
+ const codeInput=document.createElement('input');codeInput.type='text';codeInput.inputMode='numeric';codeInput.autocomplete='off';codeInput.maxLength=32;codeInput.placeholder='123456';codeInput.style.cssText='display:block;width:100%;box-sizing:border-box;padding:14px;font-size:26px;letter-spacing:6px;margin:8px 0;';codeLabel.append(codeInput);
+ authBox.append(authTitle,authHelp,codeLabel,submitCode,authState);
  panel.append(title,test,check,consentLabel,pushLabel,autoLabel,handsfreeLabel,bargeLabel,externalLabel,oneCableLabel,adminJoinLabel,channel,output,outputState,authBox,start,end,interrupt,listen,input,push,send,status);host.before(hearNao,hearState,logs,panel);refresh();
  const activeLine=()=>!!session&&external.checked&&channel.value==='line';
  const manualReady=()=>activeLine()&&externalReady&&!auto.checked&&!handsfree.checked&&!busy;

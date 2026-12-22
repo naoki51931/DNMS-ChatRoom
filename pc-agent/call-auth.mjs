@@ -70,7 +70,12 @@ export function callAuth(load=readOperator,request=fetch){
     headers:{Authorization:'Bearer '+key,'Content-Type':'application/json',Origin:h.origin},
     body:JSON.stringify(body)
    });
-   if(!upstream.ok)return send([400,402,403,429].includes(upstream.status)?upstream.status:502);
+   if(!upstream.ok){
+    let reason;
+    try{const data=await upstream.json();if(['invalid_code','code_expired','code_used','billing_unavailable'].includes(data?.error))reason=data.error;}catch{}
+    const status=[400,402,403,429,503].includes(upstream.status)?upstream.status:502;
+    return send(status,reason?{error:reason}:status===403?{error:'operator_rejected'}:status===503?{error:'billing_unavailable'}:{});
+   }
    const {lease,until,remaining,level}=await upstream.json();
    if(typeof lease!=='string'||!uuid.test(lease)||lease===key||(!admit&&lease!==body.lease)||
       !Number.isSafeInteger(until)||until<=Date.now()||until>Date.now()+65000||
