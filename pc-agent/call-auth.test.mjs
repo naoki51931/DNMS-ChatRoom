@@ -63,13 +63,13 @@ test('fail closed on user mismatch, missing key, Worker errors and bad quotas',a
 });
 test('public client blocked and missing key explained',async t=>{
  let calls=0;
- t.mock.method(globalThis,'fetch',async()=>{calls++;return new Response('',{status:503});});
+ t.mock.method(globalThis,'fetch',async()=>{calls++;return Response.json({error:'operator_unavailable'},{status:503});});
  globalThis.location={origin:'https://naoki51931.github.io'};
  const start=()=>callLease('line',{code:admit.code},new AbortController().signal);
  await assert.rejects(start,/PC/);
  assert.equal(calls,0);
  location.origin=headers.origin;
- await assert.rejects(start,/未設定/);
+ await assert.rejects(start,/キー設定エラー/);
  assert.equal(calls,1);
 });
 test('Windows current-user TCP ownership and DPAPI round trip',{skip:process.platform!=='win32'},async t=>{

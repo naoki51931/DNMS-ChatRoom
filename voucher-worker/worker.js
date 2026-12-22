@@ -132,25 +132,33 @@ async function billingAccount(req,store,env){
    const key=admit?'call-code:'+await digest(String(d.code)):'call-lease:'+await digest(String(d.lease));
    if(admit&&!/^\d{6}$/.test(String(d.code)))return json({},400);
    const record=await store.get(key);
-   if(!record||record.expires<=now||record.channel!==d.channel)return json({error:'認証期限切れ'},403);
+   if(!record||record.channel!==d.channel)return json({error:'invalid_code'},403);
+   if(record.used)return json({error:'code_used'},403);
+   if(record.expires<=now)return json({error:'code_expired'},403);
    const customer=await store.get(customerKey(record.id))||{};
    let level=adminBusiness(record.email)?'business':'free';
    const prices={basic:env.STRIPE_PRICE_BASIC,standard:env.STRIPE_PRICE_STANDARD,premium:env.STRIPE_PRICE_PREMIUM,business:env.STRIPE_PRICE_BUSINESS};
    if(level!=='business'&&customer.stripeId){
-    if(!stripeReady)return json({},503);
+    if(!stripeReady)return json({error:'billing_unavailable'},503);
     const res=await fetch('https://api.stripe.com/v1/subscriptions?customer='+encodeURIComponent(customer.stripeId)+'&status=all&limit=100',{headers:{Authorization:'Bearer '+env.STRIPE_SECRET_KEY}});
-    if(!res.ok)return json({},503);const data=await res.json();if(data.has_more)return json({},503);
+    if(!res.ok)return json({error:'billing_unavailable'},503);const data=await res.json();if(data.has_more)return json({error:'billing_unavailable'},503);
     for(const p of Object.keys(prices))if(prices[p]&&data.data.some(sub=>sub.status==='active'&&sub.livemode===live&&sub.items?.data?.some(i=>i.price?.id===prices[p])))level=p;
    }
    const limit={free:300,basic:1800,standard:7200,premium:18000,business:90000}[level];
    const usage='external-call:'+record.id+':'+(level==='free'?'trial':new Date(now).toISOString().slice(0,7));
    const lease=admit?crypto.randomUUID():String(d.lease),leaseKey='call-lease:'+await digest(lease);
    return store.transaction(async tx=>{
-    const current=await tx.get(key);if(!current||current.expires<=Date.now()||current.id!==record.id)return json({},403);
+    const current=await tx.get(key);
+    if(!current||current.channel!==d.channel)return json({error:'invalid_code'},403);
+    if(current.used)return json({error:'code_used'},403);
+    if(current.id!==record.id)return json({error:'invalid_code'},403);
+    if(current.expires<=Date.now())return json({error:'code_expired'},403);
     if(!admit&&current.until>Date.now())return json({lease,until:current.until,remaining:current.remaining,level});
     const used=await tx.get(usage)||0;if(used>=limit)return json({error:'通話枠終了'},402);
     const seconds=Math.min(60,limit-used),until=Date.now()+seconds*1000,remaining=limit-used;
-    await tx.put(usage,used+seconds);if(admit)await tx.delete(key);
+    await tx.put(usage,used+seconds);
+    // Keep a short-lived tombstone so a replay can be distinguished from an unknown code.
+    if(admit)await tx.put(key,{channel:current.channel,expires:current.expires,used:true});
     await tx.put(leaseKey,{id:record.id,email:record.email,channel:d.channel,until,remaining,expires:until+15000});
     return json({lease,until,remaining,level});
    });

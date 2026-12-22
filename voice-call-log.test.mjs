@@ -11,7 +11,8 @@ class Elem {
  focus(){}
  click(){return this.onclick?.();}
 }
-function mountVoiceCall(host,...args){const controls=mountRaw(host,...args);const label=host.panel.children.find(e=>e?.children?.some(x=>typeof x==='string'&&x.includes('VB-CABLE 1本')));label.children[0].checked=false;return controls;}
+function findCode(node){if(node?.placeholder==='123456')return node;for(const child of node?.children??[]){const found=findCode(child);if(found)return found;}}
+function mountVoiceCall(host,...args){const controls=mountRaw(host,...args);findCode(host.panel).value='123456';const label=host.panel.children.find(e=>e?.children?.some(x=>typeof x==='string'&&x.includes('VB-CABLE 1本')));label.children[0].checked=false;return controls;}
 const events=new Map();
 globalThis.window={addEventListener:(name,fn)=>events.set(name,fn)};
 globalThis.document={createElement:()=>new Elem(),createTextNode:text=>text,addEventListener(){}};
@@ -45,7 +46,7 @@ test('external call validates recognition before conversation playback; reports 
   const host=new Elem();mountVoiceCall(host,async()=>{throw Error('Unexpected reply');});
   events.get('dnms-x-call-connected')();
   for(let i=0;i<100&&!callLogText().includes('外部通話準備失敗');i++)await new Promise(r=>setTimeout(r,5));
-  assert.equal(actions.filter(x=>x==='play').length,1,'only the authentication announcement plays before recognition validation');
+  assert.equal(actions.filter(x=>x==='play').length,0,'pre-filled code skips the authentication announcement');
   assert.ok(callLogText().includes('Missing settings: DNMS_WHISPER_MODEL'));
   assert.ok(actions.includes('/__dnms/voice/control/external-check'));
   assert.ok(!actions.includes('/__dnms/voice/control/listen'));
@@ -175,14 +176,72 @@ test('LINE connection test checks synthesis and input without opening a call or 
   if(url.endsWith('/listen'))return Response.json({text:''});
   return Response.json({ok:true});
  };
- const host=new Elem();mountRaw(host,async()=>{});
+ const host=new Elem();mountRaw(host,async()=>{});findCode(host.panel).value='123456';
  try{
   events.get('dnms-x-call-connected')();
   for(let i=0;i<100&&!requests.some(r=>r.url.endsWith('/listen'));i++)await new Promise(r=>setTimeout(r,5));
   const start=requests.find(r=>r.url.endsWith('/route-start')),listen=requests.find(r=>r.url.endsWith('/listen'));
   assert.ok(start);assert.ok(listen);assert.equal(start.body.channel,'x');assert.equal(listen.body.route_id,start.body.route_id);
-  assert.ok(requests.indexOf(start)<requests.findIndex(r=>r.url.endsWith('/speak')));
+  assert.ok(requests.indexOf(start)<requests.findIndex(r=>r.url.endsWith('/listen')));
   host.panel.children.find(e=>e?.textContent==='通話終了').click();
   assert.equal(requests.find(r=>r.url.endsWith('/route-end')).body.route_id,start.body.route_id);
  }finally{host.panel.children.find(e=>e?.textContent==='通話終了')?.click();globalThis.fetch=prevFetch;globalThis.confirm=prevConfirm;Object.defineProperty(globalThis,'navigator',{configurable:true,value:prevNav});}
  });
+
+const waitFor=async predicate=>{
+ for(let i=0;i<200;i++){if(predicate())return;await new Promise(r=>setTimeout(r,5));}
+ assert.fail('condition timed out');
+};
+test('prefilled full-width codes authenticate once without guidance; failures preserve input',async()=>{
+ const original=globalThis.fetch;
+ const requests=[];let replyCount=0;
+ globalThis.fetch=async(url,opt)=>{
+  requests.push({url,body:JSON.parse(opt?.body||'{}')});
+  if(url.endsWith('/call-admit'))return Response.json({error:'code_expired'},{status:403});
+  throw Error('Unexpected request');
+ };
+ const host=new Elem(),controls=mountVoiceCall(host,async()=>{replyCount++;});
+ const input=findCode(host.panel);input.value='　１２３４５６　';
+ try{
+  controls.connect(true);controls.connect(true);
+  await waitFor(()=>host.panel.children.some(e=>e?.textContent==='認証番号期限切れ。新しい番号を発行してください。')||callLogText().includes('認証失敗 | code_expired'));
+  assert.equal(requests.filter(r=>r.url.endsWith('/call-admit')).length,1);
+  assert.equal(requests[0].body.code,'123456');
+  assert.ok(!requests.some(r=>r.url.endsWith('/speak')));
+  assert.equal(input.value,'　１２３４５６　');assert.equal(replyCount,0);
+  assert.ok(!callLogText().includes('123456'));
+ }finally{host.panel.children.find(e=>e?.textContent==='通話終了')?.click();globalThis.fetch=original;}
+});
+
+test('failed guidance leaves text entry available; successful admission clears only after success',async()=>{
+ const original=globalThis.fetch;let admitResolve;const requests=[];
+ globalThis.fetch=async(url,opt)=>{
+  requests.push(url);
+  if(url.endsWith('/speak'))throw Error('TTS offline');
+  if(url.endsWith('/call-admit'))return await new Promise(r=>{admitResolve=()=>r(mockLease());});
+  if(url.endsWith('/external-check'))return Response.json({configured:true});
+  throw Error('Unexpected request');
+ };
+ const host=new Elem(),controls=mountVoiceCall(host,async()=>{assert.fail('AI before authentication');});
+ const code=findCode(host.panel);code.value='';
+ const submit=host.panel.children.find(e=>e?.children?.some(c=>c?.textContent==='入力した番号で認証')).children.find(c=>c?.textContent==='入力した番号で認証');
+ try{
+  controls.connect(true);await waitFor(()=>submit.hidden===false);
+  code.value='１２３';submit.click();assert.equal(requests.filter(x=>x.endsWith('/call-admit')).length,0);
+  code.value='１２３４５６';submit.click();await waitFor(()=>!!admitResolve);
+  assert.equal(code.value,'１２３４５６');admitResolve();
+  await waitFor(()=>requests.some(x=>x.endsWith('/external-check')));
+  assert.equal(code.value,'');
+ }finally{host.panel.children.find(e=>e?.textContent==='通話終了')?.click();globalThis.fetch=original;}
+});
+
+test('uncertain admission is not automatically retried with the same code',async()=>{
+ const original=globalThis.fetch;let attempts=0;
+ globalThis.fetch=async url=>{if(url.endsWith('/call-admit')){attempts++;throw Error('network');}throw Error('unexpected');};
+ const host=new Elem(),controls=mountVoiceCall(host,async()=>{});
+ try{
+  controls.connect(true);await waitFor(()=>callLogText().includes('認証失敗 | communication'));
+  controls.connect(true);await new Promise(r=>setTimeout(r,20));
+  assert.equal(attempts,1);
+ }finally{host.panel.children.find(e=>e?.textContent==='通話終了')?.click();globalThis.fetch=original;}
+});

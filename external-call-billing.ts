@@ -8,10 +8,33 @@ export function mountCallCode(host:HTMLElement){
  }panel.append(status);host.before(panel);
 }
 type Lease={lease:string;until:number;remaining:number;level:string};
-export async function callLease(channel:string,body:{code:string}|{lease:string},signal:AbortSignal):Promise<Lease>{
- if(!['http://127.0.0.1:5173','http://localhost:5173'].includes(location.origin))throw Error('管理者通話はローカルPC専用です');
- const r=await fetch('/__dnms/call'+('code'in body?'/call-admit':'/call-renew'),{method:'POST',redirect:'error',mode:'same-origin',headers:{'X-DNMS-Call':'1','Content-Type':'application/json'},body:JSON.stringify({channel,...body}),signal});
- if(r.status===503)throw Error('管理者専用通話認証キーが未設定または復号できません。同じWindowsユーザーで start-all.ps1 の設定を確認してください。');
- if(!r.ok)throw Error('通話認証・利用枠確認失敗 HTTP '+r.status);
- const d=await r.json();if(typeof d.lease!=='string'||!d.lease.trim()||!Number.isFinite(d.until)||d.until<=Date.now()||d.until>Date.now()+65000||!Number.isSafeInteger(d.remaining)||d.remaining<=0||!Object.hasOwn({free:300,basic:1800,standard:7200,premium:18000,business:90000},d.level)||d.remaining>({free:300,basic:1800,standard:7200,premium:18000,business:90000} as Record<string,number>)[d.level]||('lease'in body&&d.lease!==body.lease))throw Error('通話許可応答不正');return d;
+export class CallAuthError extends Error {
+ readonly reason:string; readonly uncertain:boolean;
+ constructor(reason:string,message:string,uncertain=false){super(message);this.name='CallAuthError';this.reason=reason;this.uncertain=uncertain;}
+}
+export function normalizeCallCode(value:string){return value.normalize('NFKC').trim();}
+export async function callLease(channel:string,body:{code:string}|{lease:string},signal:AbortSignal,onStatus?:(status:number)=>void):Promise<Lease>{
+ if(!['http://127.0.0.1:5173','http://localhost:5173'].includes(location.origin))throw new CallAuthError('local_only','管理者通話はローカルPC専用です');
+ let r:Response;
+ try{
+  r=await fetch('/__dnms/call'+('code'in body?'/call-admit':'/call-renew'),{method:'POST',redirect:'error',mode:'same-origin',headers:{'X-DNMS-Call':'1','Content-Type':'application/json'},body:JSON.stringify({channel,...body}),signal:AbortSignal.any([signal,AbortSignal.timeout(35000)])});
+ }catch{
+  throw new CallAuthError('communication','認証サーバーとの通信に失敗しました。結果が不明なため、新しい番号を発行してください。',true);
+ }
+ onStatus?.(r.status);
+ let data:any;
+ try{data=await r.json();}catch{throw new CallAuthError('response','認証結果を確認できません。新しい番号を発行してください。',true);}
+ if(!r.ok){
+  const errors:Record<string,string>={invalid_code:'認証番号不正または対象チャネルが違います。',code_expired:'認証番号期限切れ。新しい番号を発行してください。',code_used:'認証番号使用済み。新しい番号を発行してください。',billing_unavailable:'課金・利用時間確認エラー。',operator_rejected:'管理者キーのサーバー検証に失敗しました。',operator_unavailable:'管理者キー設定エラー。同じWindowsユーザーで起動してください。'};
+  const reason=typeof data?.error==='string'?data.error:'';
+  if(r.status===503&&!reason)throw new CallAuthError('operator_unavailable','管理者専用通話認証キーが未設定または復号できません。同じWindowsユーザーで start-all.ps1 を起動してください。');
+  if(Object.hasOwn(errors,reason))throw new CallAuthError(reason,errors[reason]);
+  if(r.status===402)throw new CallAuthError('billing','課金・利用時間確認エラーまたは通話枠終了。');
+  if(r.status===429)throw new CallAuthError('rate_limit','認証回数制限です。時間を置いて新しい番号を発行してください。');
+  if(r.status===403)throw new CallAuthError('forbidden','管理者認証または通話認証が拒否されました。');
+  throw new CallAuthError('server','認証サーバー通信エラー HTTP '+r.status+'。結果が不明なため、新しい番号を発行してください。',true);
+ }
+ const d=data;
+ if(!d||typeof d.lease!=='string'||!d.lease.trim()||!Number.isFinite(d.until)||d.until<=Date.now()||d.until>Date.now()+65000||!Number.isSafeInteger(d.remaining)||d.remaining<=0||!Object.hasOwn({free:300,basic:1800,standard:7200,premium:18000,business:90000},d.level)||d.remaining>({free:300,basic:1800,standard:7200,premium:18000,business:90000} as Record<string,number>)[d.level]||('lease'in body&&d.lease!==body.lease))throw new CallAuthError('response','認証結果を確認できません。新しい番号を発行してください。',true);
+ return d;
 }
