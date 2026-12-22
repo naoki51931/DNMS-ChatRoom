@@ -245,3 +245,35 @@ test('uncertain admission is not automatically retried with the same code',async
   assert.equal(attempts,1);
  }finally{host.panel.children.find(e=>e?.textContent==='通話終了')?.click();globalThis.fetch=original;}
 });
+
+import {parseSpokenCallCode} from './external-call-billing.ts';
+test('spoken call codes accept six Japanese digits and reject unrelated speech',()=>{
+ assert.equal(parseSpokenCallCode('認証番号は、いち に さん よん ご ろくです。'),'123456');
+ assert.equal(parseSpokenCallCode('１２３４５６'),'123456');
+ assert.equal(parseSpokenCallCode('ゼロ いち 二 三 四 五'),'012345');
+ for(const text of ['12345','1234567','こんにちは123456','12と3456',''])assert.equal(parseSpokenCallCode(text),undefined);
+});
+test('connected LINE call verifies one spoken code before AI conversation',async()=>{
+ const original=globalThis.fetch;const requests=[];let replies=0;
+ globalThis.fetch=async(url,opt)=>{
+  requests.push({url,body:JSON.parse(opt?.body||'{}')});
+  if(url.endsWith('/speak'))throw Error('TTS unavailable');
+  if(url.endsWith('/listen'))return Response.json({text:'１２３４５６'});
+  if(url.endsWith('/call-admit'))return mockLease();
+  if(url.endsWith('/external-check'))return Response.json({configured:true});
+  if(url.endsWith('/cancel'))return Response.json({});
+  throw Error('Unexpected request');
+ };
+ const host=new Elem(),controls=mountVoiceCall(host,async()=>{replies++;});
+ findCode(host.panel).value='';
+ try{
+  controls.connect(true);
+  for(let i=0;i<200&&!requests.some(r=>r.url.endsWith('/external-check'));i++)await new Promise(r=>setTimeout(r,5));
+  const admit=requests.find(r=>r.url.endsWith('/call-admit'));
+  assert.deepEqual(admit.body,{channel:'line',code:'123456'});
+  assert.equal(requests.filter(r=>r.url.endsWith('/call-admit')).length,1);
+  assert.ok(requests.findIndex(r=>r.url.endsWith('/listen'))<requests.indexOf(admit));
+  assert.ok(requests.indexOf(admit)<requests.findIndex(r=>r.url.endsWith('/external-check')));
+  assert.equal(replies,0);assert.ok(!callLogText().includes('123456'));
+ }finally{host.panel.children.find(e=>e?.textContent==='通話終了')?.click();globalThis.fetch=original;}
+});
