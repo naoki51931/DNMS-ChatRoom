@@ -52,6 +52,8 @@ export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,
  const listenCode=document.createElement('button');listenCode.type='button';listenCode.textContent='通話音声から認証番号を確認';listenCode.hidden=true;
  const setAuth=(message:string)=>{authState.textContent=message;status.textContent=message;};
  async function readCallCode(s:AbortController,initial:string):Promise<string>{
+  const current=normalizeCallCode(codeInput.value);
+  if(/^\d{6}$/.test(current))return current;
   if(initial&&/^\d{6}$/.test(initial))return initial;
   setAuth('認証番号入力待ち：通話音声またはテキストで確認します。');
   callLog('認証案内音声','入力待ち');
@@ -68,7 +70,7 @@ export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,
   const stopGuidance=()=>{guidance.abort();cancelCapture();};
   s.signal.addEventListener('abort',stopGuidance,{once:true});
   try{return await new Promise<string>((resolve,reject)=>{
-   const cleanup=()=>{finished=true;submitCode.onclick=null;listenCode.onclick=null;s.signal.removeEventListener('abort',abort);stopGuidance();};
+   const cleanup=()=>{finished=true;submitCode.onclick=null;listenCode.onclick=null;codeInput.oninput=null;codeInput.onkeydown=null;s.signal.removeEventListener('abort',abort);stopGuidance();};
    const abort=()=>{cleanup();reject(new DOMException('中断','AbortError'));};
    const accept=(code:string,fromSpeech=false)=>{if(finished)return;if(fromSpeech)codeInput.value=code;cleanup();resolve(code);};
    const listenOnce=async()=>{
@@ -95,6 +97,19 @@ export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,
     }
    };
    listenCode.onclick=()=>{guidance.abort();stopVoice();void listenOnce();};
+   let typing=false;
+   const submitTyped=()=>{
+    const code=normalizeCallCode(codeInput.value);
+    if(!/^\d{6}$/.test(code))return false;
+    accept(code);return true;
+   };
+   codeInput.oninput=()=>{
+    if(!typing){typing=true;stopGuidance();stopVoice();}
+    if(!submitTyped())setAuth('認証番号入力中：6桁入力すると自動で認証します。');
+   };
+   codeInput.onkeydown=e=>{
+    if(e.key==='Enter'){e.preventDefault();if(!submitTyped())setAuth('認証番号不正：6桁の数字を入力してください。');}
+   };
    submitCode.onclick=()=>{
     const code=normalizeCallCode(codeInput.value);
     if(!/^\d{6}$/.test(code)){setAuth('認証番号不正：6桁の数字を入力してください。');return;}
@@ -151,12 +166,13 @@ export function mountVoiceCall(host:HTMLElement,reply:(text:string,token:string,
   if(uncertainCode===code)throw new CallAuthError('uncertain','前回の認証結果が不明です。新しい番号を発行してください。',true);
   setAuth('認証処理中');callLog('認証処理開始');
   let lease:Awaited<ReturnType<typeof callLease>>;
+  codeInput.disabled=true;
   try{
    lease=await callLease(channel.value,{code},s.signal,n=>callLog('認証API HTTP',String(n)));
   }catch(e){
    if(e instanceof CallAuthError&&e.uncertain)uncertainCode=code;
    callLog('認証失敗',e instanceof CallAuthError?e.reason:'unknown');throw e;
-  }
+  }finally{codeInput.disabled=false;}
   if(session!==s||s.signal.aborted)return;
   codeInput.value='';uncertainCode='';setAuth('認証成功');callLog('認証成功');
   if(hasInitialCode)await prepareRoute();

@@ -277,3 +277,29 @@ test('connected LINE call verifies one spoken code before AI conversation',async
   assert.equal(replies,0);assert.ok(!callLogText().includes('123456'));
  }finally{host.panel.children.find(e=>e?.textContent==='通話終了')?.click();globalThis.fetch=original;}
 });
+
+test('typing six digits while waiting submits once without a second click',async()=>{
+ const original=globalThis.fetch;const requests=[];
+ globalThis.fetch=async(url,opt)=>{
+  requests.push({url,body:JSON.parse(opt?.body||'{}')});
+  if(url.endsWith('/speak'))throw Error('TTS unavailable');
+  if(url.endsWith('/listen'))return await new Promise(()=>{});
+  if(url.endsWith('/cancel'))return Response.json({});
+  if(url.endsWith('/call-admit'))return mockLease();
+  if(url.endsWith('/external-check'))return Response.json({configured:true});
+  throw Error('Unexpected request');
+ };
+ const host=new Elem(),controls=mountVoiceCall(host,async()=>{assert.fail('AI before authentication');});
+ const input=findCode(host.panel);input.value='';
+ try{
+  controls.connect(true);
+  for(let i=0;i<200&&!input.oninput;i++)await new Promise(r=>setTimeout(r,5));
+  assert.equal(typeof input.oninput,'function');
+  input.value='１２３';input.oninput();assert.equal(requests.filter(r=>r.url.endsWith('/call-admit')).length,0);
+  input.value='１２３４５６';input.oninput();
+  for(let i=0;i<200&&!requests.some(r=>r.url.endsWith('/external-check'));i++)await new Promise(r=>setTimeout(r,5));
+  const admissions=requests.filter(r=>r.url.endsWith('/call-admit'));
+  assert.equal(admissions.length,1);assert.equal(admissions[0].body.code,'123456');
+  assert.equal(input.value,'');assert.ok(!callLogText().includes('123456'));
+ }finally{host.panel.children.find(e=>e?.textContent==='通話終了')?.click();globalThis.fetch=original;}
+});
